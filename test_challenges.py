@@ -2,11 +2,10 @@
 from copy import deepcopy
 import json
 import os
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+from calder.testing import workspace
 import research
 from calder import evidence, operations
 from calder.lab import Workbench
@@ -24,8 +23,7 @@ CONFIG = dict(model=True,models=dict(coordinator="",writer="lmstudio",reviewer="
 
 class ChallengeTests(unittest.TestCase):
     def setUp(self):
-        directory = Path(self.enterContext(TemporaryDirectory()))
-        self.lab = Workbench(directory/"test.db")
+        self.lab = Workbench(self.enterContext(workspace()))
         self.enterContext(patch.dict(os.environ,CALDER_MODEL="local-a",CALDER_OLLAMA_MODEL="local-b",
                                      CALDER_PROVIDERS_JSON="[]"))
         self.chat = self.enterContext(patch("calder.providers.chat",side_effect=AssertionError("unexpected model")))

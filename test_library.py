@@ -1,12 +1,11 @@
-"""Exercise actual SQLite files, with all inference stubbed or explicitly blocked."""
-from contextlib import closing
+"""Exercise PostgreSQL and pgvector, with all inference stubbed or explicitly blocked."""
+import json
 import os
-from pathlib import Path
-import sqlite3
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+from calder import storage
+from calder.testing import workspace
 from calder import library, operations, learning
 from calder.lab import Workbench
 
@@ -16,8 +15,7 @@ QUESTION = "Atlas projectors Harbor Depot"
 
 class LibraryTests(unittest.TestCase):
     def setUp(self):
-        self.folder = Path(self.enterContext(TemporaryDirectory()))
-        self.lab = Workbench(self.folder/"lab.db")
+        self.lab = Workbench(self.enterContext(workspace()))
         self.owner = operations.Owner("test",self.lab.database)
         self.enterContext(patch.dict(os.environ,CALDER_EMBED_MODEL="test-local"))
         self.enterContext(patch("calder.neural._dispatch",side_effect=AssertionError("unexpected HTTP")))
@@ -101,9 +99,7 @@ class LibraryTests(unittest.TestCase):
                 self.call(action,account,question=QUESTION,neural=action=="seed")
 
     def test_actual_run_and_model_quota(self):
-        accounts = self.folder/"accounts.db"
-        with closing(sqlite3.connect(accounts)) as db, db:
-            operations._accounts(db)
+        accounts = self.enterContext(workspace())
         user = operations.Owner("metered",self.lab.database,accounts=accounts,daily=1,calls=0)
         with self.assertRaisesRegex(ValueError,"limit reached for calls"):
             self.call("seed",user,neural=True)
@@ -170,21 +166,20 @@ class LibraryTests(unittest.TestCase):
             stale = self.call("search",question=phrase,mode="lsh")
             self.assertEqual(stale["hits"],[])
             self.assertEqual(project.call_count,2)
-        with closing(sqlite3.connect(self.lab.database)) as db:
+        with storage.connect(self.lab.database) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM library_lsh").fetchone()[0],129*8)
 
     def test_lsh_backfills_preexisting_vectors_once_without_reembedding(self):
-        import struct
-        with closing(sqlite3.connect(self.lab.database)) as db,db:
+        with storage.connect(self.lab.database) as db:
             library.Index(db,self.owner,"atlas")
             title,text = "Arctic","Polar bears"
             code = library._hash(title+"\n"+text)
             vector = library._vector(title+"\n"+text)
-            db.execute("INSERT INTO library_docs VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            db.execute("INSERT INTO library_docs VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                        (self.owner,"atlas","A",1,1,"old",title,text,"",1,library._now()))
-            db.execute("INSERT INTO library_vectors VALUES(?,?,?,?,?)",
-                       (self.owner,"atlas",library.OFFLINE,code,struct.pack("<384f",*vector)))
-            db.execute("INSERT INTO library_chunks VALUES(?,?,?,?,?,?,?)",
+            db.execute("INSERT INTO library_vectors VALUES(%s,%s,%s,%s,%s)",
+                       (self.owner,"atlas",library.OFFLINE,code,json.dumps(vector)))
+            db.execute("INSERT INTO library_chunks VALUES(%s,%s,%s,%s,%s,%s,%s)",
                        (self.owner,"atlas","A",1,0,len(text),code))
         with patch("calder.library._buckets",wraps=library._buckets) as project:
             for _ in range(2):
@@ -199,7 +194,7 @@ class LibraryTests(unittest.TestCase):
             self.assertEqual(result["engine"],"test-local")
             self.assertEqual(result["scanned"],6)
             self.assertEqual(result["hits"][0]["cosine"],1)
-        with closing(sqlite3.connect(self.lab.database)) as db:
+        with storage.connect(self.lab.database) as db:
             counts = dict(db.execute("SELECT model,COUNT(*) FROM library_lsh GROUP BY model"))
             self.assertEqual(counts,{library.OFFLINE:48,"test-local":48})
 

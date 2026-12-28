@@ -33,7 +33,7 @@ The **Activity** journal filters recent changes by review stage. Controller note
 
 ## Accounting boundary
 
-The local SQL reconciliation sums invoices and corrections by site. Charges require accepted work. A waiver overrides the installation rate. Dismissed rows and fully covered fees cannot enter a new proposal. The API compares the draft with a fresh calculation before posting. Exact replay and out-of-date revisions are rejected.
+The reconciliation step sums invoices and corrections by site. Charges require accepted work. A waiver overrides the installation rate. Dismissed rows and fully covered fees cannot enter a new proposal. The API compares the draft with a fresh calculation before posting. Exact replay and out-of-date revisions are rejected.
 
 This is a synthetic single-contract case. A proposed correction is a finance review item. No money is collected and no external invoices are issued.
 

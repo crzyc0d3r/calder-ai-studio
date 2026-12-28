@@ -1,8 +1,7 @@
 """Save versioned investigation graphs and immutable execution checkpoints."""
-from contextlib import closing
 from secrets import token_hex
 import json
-import sqlite3
+from . import storage
 import zlib
 
 from . import operations, providers, recall, supervisor, usage
@@ -23,37 +22,27 @@ def rollout_request(lab,owner,body):
     action=body.get("action","state")
     if action not in ("state","history"):
         operations.require(owner,"product")
-    with closing(sqlite3.connect(lab.database,timeout=6)) as db,db:
-        db.execute("BEGIN IMMEDIATE")
+    with storage.connect(lab.database, owner=operations.team(owner)) as db:
         return rollout.handle(db,operations.team(owner),body,getattr(owner,"role","admin"),
                               actor=owner.name if getattr(owner,"accounts",None) else None)
 
 
-def setup(db):
-    recall.setup(db)
-    db.execute("""CREATE TABLE IF NOT EXISTS designer_runs (
-        owner TEXT,project TEXT,id TEXT PRIMARY KEY,created TEXT,question TEXT,
-        status TEXT,parent TEXT,method TEXT,ms REAL,tokens INTEGER,cost REAL,config TEXT,data BLOB)""")
-    db.execute("""CREATE TABLE IF NOT EXISTS designer_versions (
-        owner TEXT,project TEXT,id TEXT PRIMARY KEY,created TEXT,name TEXT,spec TEXT)""")
-
-
 def index(db,owner,project):
     versions=[dict(id=i,created=t,name=n,spec=json.loads(s)) for i,t,n,s in db.execute(
-        "SELECT id,created,name,spec FROM designer_versions WHERE owner=? AND project=? ORDER BY created DESC LIMIT 50",
+        "SELECT id,created,name,spec FROM designer_versions WHERE owner=%s AND project=%s ORDER BY created DESC LIMIT 50",
         (owner,project))]
     runs=[dict(id=i,created=t,question=q,status=s,parent=p,method=m,ms=ms,tokens=tok,cost=c,
                name=n,rating=rating) for i,t,q,s,p,m,ms,tok,c,n,rating in db.execute(
         """SELECT r.id,r.created,r.question,r.status,r.parent,r.method,r.ms,r.tokens,r.cost,r.config,f.rating
            FROM designer_runs r LEFT JOIN designer_feedback f ON r.id=f.run AND r.owner=f.owner AND r.project=f.project
-           WHERE r.owner=? AND r.project=? ORDER BY r.created DESC LIMIT 50""",(owner,project))]
+           WHERE r.owner=%s AND r.project=%s ORDER BY r.created DESC LIMIT 50""",(owner,project))]
     return dict(versions=versions,runs=runs,tools=supervisor.TOOLS,defaults=supervisor.DEFAULT)
 
 
 def read(db,owner,project,key):
     if not isinstance(key,str):
         raise ValueError("Choose a saved run.")
-    row=db.execute("SELECT data FROM designer_runs WHERE owner=? AND project=? AND id=?",
+    row=db.execute("SELECT data FROM designer_runs WHERE owner=%s AND project=%s AND id=%s",
                    (owner,project,key)).fetchone()
     if not row:
         raise ValueError("Run unavailable.")
@@ -64,17 +53,15 @@ def adaptive_routes(db,owner,project,models):
     """Prefer positively rated local models for an assigned local role, breaking ties by latency."""
     local={p["id"] for p in providers.catalog() if p["local"]}
     result={}
-    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='calder_usage'").fetchone():
-        return result
     for role,p in models.items():
         if p not in local:
             continue
         candidates=db.execute("""SELECT u.profile,SUM(f.rating)*1.0/(COUNT(*)+2) AS score,AVG(u.ms)
             FROM (SELECT owner,project,run,profile,role,AVG(ms) ms FROM calder_usage
-                  WHERE engine='designer' AND owner=? AND project=? AND role=?
+                  WHERE engine='designer' AND owner=%s AND project=%s AND role=%s
                   GROUP BY owner,project,run,profile,role) u
             JOIN designer_feedback f ON u.owner=f.owner AND u.project=f.project AND f.run=u.run
-            GROUP BY u.profile HAVING score>0 ORDER BY score DESC,AVG(u.ms),u.profile""",(owner,project,role))
+            GROUP BY u.profile HAVING SUM(f.rating)>0 ORDER BY score DESC,AVG(u.ms),u.profile""",(owner,project,role))
         picked=next((row[0] for row in candidates if row[0] in local),None)
         if picked:
             result[role]=picked
@@ -85,8 +72,7 @@ def handle(lab,owner,body,send=lambda _:None,*,origin=None):
     project=body.get("project")
     if not isinstance(project,str) or project not in lab.projects:
         raise ValueError("Choose a project.")
-    with closing(sqlite3.connect(lab.database,timeout=6)) as db,db:
-        setup(db)
+    with storage.connect(lab.database, owner=owner) as db:
         action=body.get("action")
         operations.guard(owner,dict(action="read",project=project))
         if action=="index":
@@ -113,7 +99,7 @@ def handle(lab,owner,body,send=lambda _:None,*,origin=None):
         key=token_hex(12)
         if action=="save":
             operations.require(owner,"edit")
-            db.execute("INSERT INTO designer_versions VALUES(?,?,?,?,?,?)",
+            db.execute("INSERT INTO designer_versions VALUES(%s,%s,%s,%s,%s,%s)",
                        (owner,project,key,recall.now(),spec["name"],json.dumps(spec)))
             return index(db,owner,project)
         operations.guard(owner,{"action":"run","project":project})
@@ -174,7 +160,7 @@ def handle(lab,owner,body,send=lambda _:None,*,origin=None):
         usage.save(db,owner,project,"designer",key,created,result.pop("rows"))
         data=zlib.compress(json.dumps(dict(run=result,case=case,working=working,source=source),
                                       allow_nan=False).encode())
-        db.execute("INSERT INTO designer_runs VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        db.execute("INSERT INTO designer_runs VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                    (owner,project,key,created,q,result["status"],parent,result["method"],result["ms"],
                     result["usage"]["total"],result["usage"]["cost_usd"],spec["name"],data))
         return result

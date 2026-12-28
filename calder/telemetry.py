@@ -1,15 +1,14 @@
 """Per-user Studio execution metrics. Only a bounded visible output lives in memory."""
 from collections import defaultdict, Counter
-from contextlib import closing, contextmanager
+from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime, timezone, timedelta
 from math import ceil
 from secrets import token_hex
-import sqlite3
+import psycopg
+from . import storage
 from threading import Lock
 from time import monotonic
-
-from . import usage
 
 _live = {}
 _lock = Lock()
@@ -18,13 +17,6 @@ _context = ContextVar("calder_activity", default=None)
 
 def now():
     return datetime.now(timezone.utc).isoformat()
-
-
-def setup(db):
-    db.execute("""CREATE TABLE IF NOT EXISTS calder_activity (
-        owner TEXT,project TEXT,id TEXT PRIMARY KEY,created TEXT,engine TEXT,
-        status TEXT,ms REAL,events INTEGER,first_ms REAL,reason TEXT)""")
-    db.execute("CREATE INDEX IF NOT EXISTS activity_owner ON calder_activity(owner,project,created)")
 
 
 def event(packet):
@@ -89,12 +81,11 @@ def finish(row):
             return
     elapsed = round(1000*(monotonic()-row["start"]), 3)
     try:
-        with closing(sqlite3.connect(database,timeout=3)) as db,db:
-            setup(db)
-            db.execute("INSERT INTO calder_activity VALUES (?,?,?,?,?,?,?,?,?,?)",
+        with storage.connect(database, owner=owner) as db:
+            db.execute("INSERT INTO calder_activity VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                        (owner,project,run,row["created"],engine,str(row["status"])[:40],
                         elapsed,row["events"],row["first_ms"],row["reason"]))
-    except sqlite3.Error:
+    except psycopg.Error:
         # Finalization must never turn a committed action into a client retry.
         import logging
         logging.getLogger(__name__).warning("Could not record an activity sample.")
@@ -112,17 +103,15 @@ def active(database, owner, project):
 def report(db, owner, project, days):
     if days not in (1,7,30):
         raise ValueError("Choose a day, week or month.")
-    setup(db)
-    usage._schema(db)
     end = datetime.now(timezone.utc).date()
     dates = [str(end-timedelta(i)) for i in reversed(range(days))]
     scope = (owner,project,dates[0])
     rows = [dict(id=k,created=t,engine=e,status=s,ms=ms,events=n,first_ms=first,reason=reason)
             for k,t,e,s,ms,n,first,reason in db.execute("""SELECT id,created,engine,status,ms,events,first_ms,reason
-                FROM calder_activity WHERE owner=? AND project=? AND created>=? ORDER BY created DESC""",scope)]
+                FROM calder_activity WHERE owner=%s AND project=%s AND created>=%s ORDER BY created DESC""",scope)]
     calls = [dict(created=t,engine=e,role=role,profile=p,model=m,total=total,cost_usd=cost,status=s,ms=ms)
              for t,e,role,p,m,total,cost,s,ms in db.execute("""SELECT created,engine,role,profile,model,total,cost_usd,status,ms
-              FROM calder_usage WHERE owner=? AND project=? AND created>=? ORDER BY created DESC""",scope)]
+              FROM calder_usage WHERE owner=%s AND project=%s AND created>=%s ORDER BY created DESC""",scope)]
 
     def stats(records):
         times = sorted(r["ms"] for r in records)

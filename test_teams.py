@@ -1,14 +1,12 @@
 """Isolated team execution and activity checks, with no external model requests."""
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
 import json
 import os
-from pathlib import Path
-import sqlite3
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+from calder import storage
+from calder.testing import workspace
 from calder import teams, telemetry, providers, operations
 from calder.lab import Workbench
 
@@ -19,7 +17,7 @@ class TeamCase(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch.dict(os.environ, CALDER_ACCOUNTS="",CALDER_MODEL="",CALDER_OLLAMA_MODEL="",
                                      CALDER_PROVIDERS_JSON="[]",CALDER_MCP_URL="",CALDER_MCP_TOOLS=""))
-        self.database=Path(self.enterContext(TemporaryDirectory()))/"lab.sqlite3"
+        self.database=self.enterContext(workspace())
         self.lab=Workbench(self.database)
         self.owner=operations.Owner("sample",self.database)
         self.uid=self.agent()
@@ -156,7 +154,7 @@ class TeamCase(unittest.TestCase):
 
     def test_interrupted_model_step_will_not_be_replayed(self):
         key=self.start(self.first)
-        with closing(sqlite3.connect(self.database)) as db:
+        with storage.connect(self.database) as db:
             self.assertIsNotNone(teams.claim(db))
         with patch("calder.teams.time",return_value=9000000000):
             result=self.finish(key)
@@ -200,7 +198,7 @@ class TeamCase(unittest.TestCase):
             self.assertIsNotNone(mine[0]["first_ms"])
             self.assertFalse(telemetry.active(self.database,self.owner,"other"))
             self.assertFalse(telemetry.active(self.database,"other","atlas"))
-            user=operations.Owner("sample",self.database,accounts="protected")
+            user=operations.Owner("sample",self.database,accounts=self.enterContext(workspace()))
             self.assertFalse(telemetry.active(self.database,user,"atlas")[0]["output"])
         result=self.do("monitor",days=1)
         self.assertEqual(result["summary"]["count"],1)

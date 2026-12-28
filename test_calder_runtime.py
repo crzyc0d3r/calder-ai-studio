@@ -1,12 +1,12 @@
 """Offline runtime and evaluation tests using a small, independently labeled corpus."""
 
 import json
-import sqlite3
 import unittest
-from contextlib import closing
 from copy import deepcopy
 from unittest.mock import patch
 
+from calder import storage
+from calder.testing import workspace
 from calder.evaluation import audit, benchmark
 from calder.memory import Memory
 from calder.runtime import Team, configuration, excerpts
@@ -88,7 +88,7 @@ class TeamTests(unittest.TestCase):
         self.assertNotIn(FACTS, isolated["answer"])
 
     def test_memory_guides_automatic_search_without_becoming_a_source(self):
-        with closing(sqlite3.connect(":memory:")) as db:
+        with workspace() as database, storage.connect(database) as db:
             book = Memory(db, "operator", "returns")
             book.remember("procedural", "Staff badges search=lexical", "Desk manual")
             book.remember("semantic", "Staff badges search=graph", "Unverified note")

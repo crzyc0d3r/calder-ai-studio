@@ -1,14 +1,12 @@
-"""Connected rollout contracts using only transient SQLite and the five product engines."""
-from contextlib import closing
+"""Connected rollout contracts using only a private PostgreSQL schema and the five product engines."""
 import json
 import os
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from threading import Thread
 from unittest.mock import patch
-from sqlite3 import connect
 import unittest
 
+from calder import storage
+from calder.testing import workspace
 import rollout
 
 
@@ -22,14 +20,13 @@ PAID = BILLED + " settle receipt receipt post"
 class ConnectedTests(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch.dict(os.environ, CALDER_SANDBOX_PORT=""))
-        self.db = connect(":memory:")
-        self.addCleanup(self.db.close)
+        database = self.enterContext(workspace())
+        self.db = self.enterContext(storage.connect(database))
         self.serial = 0
         self.owner = "team:meridian"
 
     def call(self, body, role="admin", actor=None, owner=None):
-        with self.db:
-            self.db.execute("BEGIN IMMEDIATE")
+        with self.db.transaction():
             return rollout.handle(self.db, owner or self.owner, body, role, actor=actor)
 
     def read(self, **kwargs):
@@ -149,7 +146,6 @@ class ConnectedTests(unittest.TestCase):
 
     def test_host_rollback_discards_case_and_event_together(self):
         attach = self.command("attach")
-        self.db.execute("BEGIN IMMEDIATE")
         rollout.handle(self.db, self.owner, attach)
         self.db.rollback()
         self.assertEqual(self.read()["revision"], 0)
@@ -425,8 +421,8 @@ class ConnectedTests(unittest.TestCase):
 
     def test_ledger_drift_is_detected_and_reconciled_without_business_side_effects(self):
         original = self.steps("attach award")
-        with self.db:
-            self.db.execute("UPDATE sandbox_books SET entry=? WHERE adapter='crm' AND revision=1",
+        with self.db.transaction():
+            self.db.execute("UPDATE sandbox_books SET entry=%s WHERE adapter='crm' AND revision=1",
                             (json.dumps({"record":{"site":22}}),))
         drift = self.read()
         self.assertEqual(drift["integrations"]["issues"], 1)
@@ -451,7 +447,6 @@ class ConnectedTests(unittest.TestCase):
         proposal = self.proposal()
         request = self.command("approve_proposal", id=proposal["id"], confirmed=True)
         previous = self.read()
-        self.db.execute("BEGIN IMMEDIATE")
         approved = rollout.handle(self.db, self.owner, request, "reviewer", actor="jo")
         self.assertEqual(approved["revision"], 1)
         self.assertEqual(self.systems(approved)["crm"]["entries"][0]["status"], "synced")
@@ -463,9 +458,8 @@ class ConnectedTests(unittest.TestCase):
         self.assertEqual(len(self.systems(retried)["crm"]["entries"]), 1)
 
     def test_loopback_replica_uses_only_committed_events_and_recovers_a_lost_confirmation(self):
-        folder = self.enterContext(TemporaryDirectory())
-        path = Path(folder) / "replica.db"
-        service = self.enterContext(rollout.books.service(path))
+        replica = self.enterContext(workspace())
+        service = self.enterContext(rollout.books.service(replica))
         worker = Thread(target=service.serve_forever,args=(.03,),daemon=True)
         worker.start()
         self.addCleanup(worker.join)
@@ -473,7 +467,8 @@ class ConnectedTests(unittest.TestCase):
         os.environ["CALDER_SANDBOX_PORT"] = str(service.server_port)
         state = self.steps(PAID)
         self.assertEqual(state["integrations"]["issues"], 24)
-        self.assertFalse(path.exists())
+        with storage.connect(replica) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM sandbox_books").fetchone()[0], 0)
         deliver = rollout.books._replicate
 
         def interrupted(*args):
@@ -487,7 +482,7 @@ class ConnectedTests(unittest.TestCase):
         self.assertEqual(confirmed["integrations"]["issues"], 0)
         self.assertEqual(confirmed["events"], state["events"])
         self.call(self.command("sync"))
-        with closing(connect(path)) as db:
+        with storage.connect(replica) as db:
             self.assertEqual(db.execute("SELECT count(*) FROM sandbox_books").fetchone()[0], 24)
             self.assertEqual(db.execute("SELECT count(DISTINCT scope) FROM sandbox_books").fetchone()[0], 4)
             first = db.execute("SELECT entry FROM sandbox_books LIMIT 1").fetchone()[0]

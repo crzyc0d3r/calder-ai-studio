@@ -6,7 +6,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from secrets import token_hex
-import sqlite3
+import psycopg
+from calder import storage
 
 
 SYNC_ACTIONS = ("sync", "pause_sync", "resume_sync")
@@ -67,22 +68,6 @@ def accounting(event):
 ADAPTERS = {"erp":erp, "crm":crm, "inventory":inventory, "accounting":accounting}
 
 
-def _sink(db):
-    db.execute("""CREATE TABLE IF NOT EXISTS sandbox_books (
-        scope TEXT,adapter TEXT,revision INTEGER,entry TEXT, PRIMARY KEY(scope,adapter,revision))""")
-
-
-def setup(db):
-    _sink(db)
-    db.execute("""CREATE TABLE IF NOT EXISTS hotel_outbox (
-        owner TEXT,scenario INTEGER,adapter TEXT,revision INTEGER,entry TEXT,
-        attempts INTEGER DEFAULT 0, error TEXT DEFAULT '',
-        PRIMARY KEY(owner,scenario,adapter,revision))""")
-    db.execute("""CREATE TABLE IF NOT EXISTS hotel_integration (
-        owner TEXT,scenario INTEGER,adapter TEXT,paused INTEGER,scope TEXT,
-        PRIMARY KEY(owner,scenario,adapter))""")
-
-
 def port():
     value = os.environ.get("CALDER_SANDBOX_PORT", "")
     if not value:
@@ -100,10 +85,10 @@ def _destination(adapter):
 
 def _config(db, owner, case, adapter):
     args = (owner,case,_destination(adapter))
-    row = db.execute("SELECT scope,paused FROM hotel_integration WHERE owner=? AND scenario=? AND adapter=?",args).fetchone()
+    row = db.execute("SELECT scope,paused FROM hotel_integration WHERE owner=%s AND scenario=%s AND adapter=%s",args).fetchone()
     if row is None:
         row = (token_hex(24),0)
-        db.execute("INSERT INTO hotel_integration VALUES(?,?,?,0,?)", (*args,row[0]))
+        db.execute("INSERT INTO hotel_integration VALUES(%s,%s,%s,0,%s)", (*args,row[0]))
     return row
 
 
@@ -114,9 +99,9 @@ def enqueue(db, owner, event):
             continue
         case, rev = event["scenario"], event["revision"]
         entry = dict(revision=rev, action=event["action"], at=event["at"], record=record)
-        db.execute("""INSERT INTO hotel_outbox(owner,scenario,adapter,revision,entry) VALUES(?,?,?,?,?)
+        db.execute("""INSERT INTO hotel_outbox(owner,scenario,adapter,revision,entry) VALUES(%s,%s,%s,%s,%s)
                       ON CONFLICT(owner,scenario,adapter,revision) DO UPDATE SET entry=excluded.entry
-                      WHERE entry<>excluded.entry""",
+                      WHERE hotel_outbox.entry<>excluded.entry""",
                    (owner,case,adapter,rev,json.dumps(entry, sort_keys=True)))
 
 
@@ -134,10 +119,10 @@ def _apply(db, scope, adapter, entries):
         if adapter == "inventory" and (record["available"] + record["reserved"] +
                                        record["in_transit"] + len(record["delivered"]) != 2):
             raise ValueError("Transfer quantities do not reconcile.")
-        db.execute("""INSERT INTO sandbox_books VALUES(?,?,?,?)
+        db.execute("""INSERT INTO sandbox_books VALUES(%s,%s,%s,%s)
                       ON CONFLICT(scope,adapter,revision) DO UPDATE SET entry=excluded.entry
-                      WHERE entry<>excluded.entry""", (scope,adapter,item["revision"],json.dumps(item,sort_keys=True)))
-    return [json.loads(db.execute("SELECT entry FROM sandbox_books WHERE scope=? AND adapter=? AND revision=?",
+                      WHERE sandbox_books.entry<>excluded.entry""", (scope,adapter,item["revision"],json.dumps(item,sort_keys=True)))
+    return [json.loads(db.execute("SELECT entry FROM sandbox_books WHERE scope=%s AND adapter=%s AND revision=%s",
                                 (scope,adapter,item["revision"])).fetchone()[0]) for item in entries]
 
 
@@ -156,8 +141,8 @@ def _replicate(target, scope, adapter, entries):
 def _rows(db, owner, case, adapter, scope):
     return db.execute("""SELECT q.revision,q.entry,q.attempts,q.error,b.entry
         FROM hotel_outbox q LEFT JOIN sandbox_books b
-        ON b.scope=? AND b.adapter=q.adapter AND b.revision=q.revision
-        WHERE q.owner=? AND q.scenario=? AND q.adapter=? ORDER BY q.revision""",
+        ON b.scope=%s AND b.adapter=q.adapter AND b.revision=q.revision
+        WHERE q.owner=%s AND q.scenario=%s AND q.adapter=%s ORDER BY q.revision""",
         (scope,owner,case,adapter)).fetchall()
 
 
@@ -185,9 +170,10 @@ def synchronize(db, owner, case, *, explicit=False):
                         error = "Local replica did not confirm this batch. Check the service and retry."
                 if not error:
                     _apply(db,scope,adapter,batch)
-            db.executemany("""UPDATE hotel_outbox SET attempts=attempts+1,error=?
-                              WHERE owner=? AND scenario=? AND adapter=? AND revision=?""",
-                           [(error,owner,case,adapter,e["revision"]) for e in batch])
+            with db.cursor() as cursor:
+                cursor.executemany("""UPDATE hotel_outbox SET attempts=attempts+1,error=%s
+                                  WHERE owner=%s AND scenario=%s AND adapter=%s AND revision=%s""",
+                               [(error,owner,case,adapter,e["revision"]) for e in batch])
             if error:
                 break
 
@@ -201,7 +187,7 @@ def change(db,owner,case,role,action,data):
             raise ValueError("An administrator can pause or resume a registered adapter.")
         adapter = data["adapter"]
         _config(db,owner,case,adapter)
-        db.execute("UPDATE hotel_integration SET paused=? WHERE owner=? AND scenario=? AND adapter=?",
+        db.execute("UPDATE hotel_integration SET paused=%s WHERE owner=%s AND scenario=%s AND adapter=%s",
                    (int(action=="pause_sync"),owner,case,_destination(adapter)))
         if action == "pause_sync":
             return
@@ -242,7 +228,7 @@ def inspect(db,owner,case,events):
         issues = len(set(expected)-seen) + sum(e["status"]!="synced" for e in entries)
         systems.append(dict(id=adapter,name=NAMES[adapter],paused=bool(paused),expected=len(expected),
                             issues=issues,entries=entries))
-    return dict(mode="Loopback replica" if target else "Local SQLite",systems=systems,
+    return dict(mode="Loopback replica" if target else "Local PostgreSQL",systems=systems,
                 issues=sum(system["issues"] for system in systems))
 
 
@@ -263,11 +249,10 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < size <= 512000:
                 raise ValueError()
             body = json.loads(self.rfile.read(size))
-            with closing(sqlite3.connect(self.server.database)) as db, db:
-                _sink(db)
+            with storage.connect(self.server.database) as db:
                 output = _apply(db,body["scope"],body["adapter"],body["entries"])
             payload = json.dumps(output).encode()
-        except (KeyError,TypeError,ValueError,OverflowError,sqlite3.Error,RecursionError):
+        except (KeyError,TypeError,ValueError,OverflowError,psycopg.Error,RecursionError):
             return self.send_error(422)
         self.send_response(200)
         self.send_header("X-Calder-Sandbox","1")
@@ -286,7 +271,7 @@ def service(database, bind_port=0):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Run the local synthetic ledger replica.")
     parser.add_argument("--port",type=int,default=48852)
-    parser.add_argument("--db",default="sandbox-books.sqlite3")
+    parser.add_argument("--db",default="sandbox_books")
     args = parser.parse_args()
     with service(args.db,args.port) as httpd:
         print(f"Calder sandbox replica on 127.0.0.1:{httpd.server_port}",flush=True)

@@ -75,4 +75,4 @@ A transient error can generate a `retry` event. The saved step retains its attem
 
 Each completed invocation records the wall time in `duration` in milliseconds. Every step has an `id`, upstream `parents`, a `name` and `kind`, its `inputs` and `outputs`, an `attempts` count, a `start_ms` offset and elapsed `ms`. Concurrent work and scheduling overhead mean the sum of step times can differ from the full duration. The viewer accepts a JSON file up to 10 MB and 1,000 steps.
 
-Run `python -B -S -m unittest test_chain` to check the engine, including nested concurrent branches, isolation, routing, retry behavior and tracing.
+Run `python -B -m unittest test_chain` to check the engine, including nested concurrent branches, isolation, routing, retry behavior and tracing.

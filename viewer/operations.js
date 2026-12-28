@@ -17,7 +17,7 @@ globalThis.CalderOperations=(()=>{
       (blocked?'Restricted':data.mcp?'Read only':'Disconnected')+'</small></div>'+
       (blocked?line('Requires full access to this project and the MCP capability.'):
         !data.mcp?line('To connect the local shipment and freight tools, set CALDER_MCP_URL, CALDER_MCP_TOKEN and CALDER_MCP_TOOLS on the server. See the Operations guide.')+
-          '<code>python -B -S -m calder.mcp --port 48920</code>':
+          '<code>python -B -m calder.mcp --port 48920</code>':
           line('Discovery sends your organization and project to the configured server. Run a tool to send the arguments below. Each attempt uses one run.')+
           '<button class="line" type="button" id="opsList">Discover tools</button>'+
           '<div id="opsTools" role="status"></div>')+'</article>'
@@ -41,7 +41,7 @@ globalThis.CalderOperations=(()=>{
       '<div class="row"><button class="line" id="opsRefresh">Refresh</button>'+
       (u.proxy?'<small>Sign out through your identity provider</small>':u.secure?'<form method="post" action="/lab/logout"><button class="line" type="submit">Sign out</button></form>':
       '<details class="ops-help"><summary>Enable sign-in</summary>'+line('Create a local account, then set CALDER_ACCOUNTS to the separate accounts file before starting both the server and workers.')+
-      '<code>python -B -S -m calder.operations create --accounts team.sqlite3 --org demo --name manager --role admin</code></details>')+'</div></div>'+
+      '<code>python -B -m calder.operations create --accounts team_accounts --org demo --name manager --role admin</code></details>')+'</div></div>'+
       '<div id="opsError" role="alert"></div><div id="opsStatus" aria-live="polite"></div>'+
       '<div class="ops-split"><div class="ops-stack">'+
       '<article class="panel space"><h2>Worker queue</h2><p class="muted">Send a read-only investigation to a separate worker. It uses offline retrieval and the records available when execution starts.</p>'+
@@ -69,13 +69,13 @@ globalThis.CalderOperations=(()=>{
     const {counts,workers,user,runs,calls}=data
     const meter=(key,n,max)=>'<div><span>'+key+'</span><strong>'+n.toLocaleString()+
       (max===null?'':' <small>of '+max.toLocaleString()+'</small>')+'</strong></div>'
-    const boot=project==='atlas'?'--db calder.sqlite3':'--suite --db workspace.sqlite3'
+    const boot=project==='atlas'?'--db calder':'--suite --db workspace'
     return '<div class="ops-readout"><div class="ops-identity"><div class="ops-signal '+(workers.length?'':'ops-idle')+'"></div><div><h2>'+
       (workers.length?workers.length+' worker'+(workers.length===1?'':'s')+' online':'Waiting for worker')+
-      '</h2><small>'+(workers.length?'Last heartbeat '+time(workers.map(w=>w.seen).sort().at(-1)):'Queued work stays on disk')+'</small></div></div>'+
+      '</h2><small>'+(workers.length?'Last heartbeat '+time(workers.map(w=>w.seen).sort().at(-1)):'Jobs are queued in PostgreSQL')+'</small></div></div>'+
       meter('Queued',counts.queued||0,null)+meter('Running',counts.running||0,null)+meter('Completed',counts.completed||0,null)+
       (user.secure?meter('Daily runs',runs,user.daily)+meter('Daily model calls',calls,user.calls):meter('Failed',counts.failed||0,null))+'</div>'+
-      (workers.length?'':'<div class="ops-boot">Start a worker in the project directory'+(user.secure?' using the same CALDER_ACCOUNTS file':'')+' with <code>python -B -S -m calder.worker '+boot+'</code></div>')+
+      (workers.length?'':'<div class="ops-boot">Start a worker in the project directory'+(user.secure?' using the same CALDER_ACCOUNTS schema':'')+' with <code>python -B -m calder.worker '+boot+'</code></div>')+
       (user.secure?'<small class="ops-hint">Queue counts apply to this project. Account limits reset daily at 00:00 UTC.</small>':'')
   }
   function queue({jobs,can}){

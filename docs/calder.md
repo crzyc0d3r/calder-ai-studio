@@ -1,13 +1,13 @@
 # Calder AI Studio
 
-Investigate a business question, follow its sources and replay the decision one step at a time. Calder runs on Python 3.11 or later with SQLite and a browser. The default demo works offline without package installation, an API key or a model download.
+Investigate a business question, follow its sources and replay the decision one step at a time. Follow the [quick start](../README.md#quick-start) to install the Python dependencies and start PostgreSQL with pgvector and Redis. The standalone investigation can run without an API key or model download.
 
 ## Start with a late shipment
 
 From the project root, run the following command.
 
 ```sh
-python -B -S -m calder
+python -B -m calder
 ```
 
 Open the [Atlas Museum Playground](http://127.0.0.1:48851/lab/?project=atlas&view=playground) and select **Project agents**. The museum needs twelve projectors for a Friday installation. Harbor Depot has eight ready. Can a reviewer tell which parts of the answer come from the stock ledger, the supply order or the current case?
@@ -53,10 +53,10 @@ Load a model in LM Studio, start its local server on port 1234, then start Calde
 
 ```powershell
 $env:CALDER_MODEL = 'your-loaded-model-id'
-python -B -S -m calder
+python -B -m calder
 ```
 
-For Ollama on port 11434, set `CALDER_OLLAMA_MODEL` to a model tag. Both servers can be configured together. The integrated suite starts with `python -B -S run.py`. The standalone command above starts only Calder. Restart the application after changing the environment. Model weights are separate.
+For Ollama on port 11434, set `CALDER_OLLAMA_MODEL` to a model tag. Both servers can be configured together. The integrated suite starts with `python -B run.py`. The standalone command above starts only Calder. Restart the application after changing the environment. Model weights are separate.
 
 In **Settings → Models**, choose a profile for each role and select **Save choices**. The first configured local model is the initial selection for new Studio runs. **All offline** followed by **Save choices** restores rule-based scheduling and source excerpts. Choices apply to this project in this tab. A paused run keeps its original settings. Opening a preview never starts inference.
 
@@ -99,7 +99,7 @@ Keep the actual credential in the named environment variable on the server. Only
 | [Agent runtime](../calder/runtime.py) | A coordinator hands shared state to specialists for recall, search, graph traversal, case analysis, writing and review. It can skip a tool, change strategy on weak evidence, retry once, repair a draft once or abstain. A run has a 14-action ceiling. |
 | [Retrieval](../calder/retrieval.md) | BM25 handles exact terms. A latent embedding model learns co-occurrence patterns from this collection. An HNSW index finds cosine neighbors. Hybrid search fuses ranks and reranks for coverage, phrases and title matches. |
 | [GraphRAG](../calder/knowledge.md) | English extraction rules identify entities, references and relationships. Shared entities connect documents. Results retain paths and supporting quotes, including character offsets. |
-| [Memory](../calder/memory.md) | SQLite records episodes, versioned reference notes and procedural rules. Recall uses term overlap and recency. A relevant reference note can promote an eligible source. A memory never becomes a citation. |
+| [Memory](../calder/memory.md) | PostgreSQL records episodes, versioned reference notes and procedural rules. Recall uses term overlap and recency. A relevant reference note can promote an eligible source. A memory never becomes a citation. |
 | [Evaluation](../calder/experiments.md) | Generate and review cases, freeze the sources, run specialist workflows and compare versions. Inspect retrieval, claim support, contradictions, tool use and regressions. |
 | [Workbench](../calder/lab.py) | Edit the workflow, inspect actual step outputs and timings, resume checkpoints, compare runs and download a JSON trace. Open a trace in the [offline viewer](../viewer/trace.html). |
 
@@ -141,13 +141,13 @@ Keep checkpoints on the trusted side of your application. Resume them with the s
 
 - A review pass indicates that the text passed heuristics. A passage can share words with a question yet concern a different subject. The checker can miss contradictions and misinterpret quantities. Review the underlying records before acting.
 - The workbench targets small English collections. The embedding model combines a business vocabulary, aliases and corpus co-occurrence. Rebuild any earlier v1 index snapshots from their source text. Generated examples need independent review. Timings exclude index construction, and measurements on one project do not establish performance on other organizations’ data.
-- Use synthetic data only. Standalone mode listens on loopback and saves runs and notes to `calder.sqlite3`. A browser cookie scopes data by session and project. **Observability → Runs** shows the latest 50 agent snapshots and 60 chain runs. Retired notes and older snapshots remain on disk. The database and downloaded traces can contain original text. This demo has no production identity system.
+- Use synthetic data only. Standalone mode listens on loopback and saves runs and notes to PostgreSQL schema `calder`. A browser cookie scopes data by session and project. **Observability → Runs** shows the latest 50 agent snapshots and 60 chain runs. Retired notes and older snapshots remain on disk. The database and downloaded traces can contain original text. This demo has no production identity system.
 
 ## Check your copy
 
 ```sh
-python -B -S -m unittest test_calls test_providers test_usage test_designer test_teams test_cluster test_library test_challenges test_operations test_evidence test_comparison test_pairwise test_agent_models test_team_calls test_studio_bridge test_calder_runtime test_retrieval test_knowledge test_memory test_lab test_graph test_chain test_datasets test_judging test_experiments test_target_eval test_launch
-python -B -S -m doctest docs/calder.md docs/graph.md docs/chains.md calder/memory.md calder/experiments.md calder/retrieval.md calder/evidence.md
+python -B -m unittest test_calls test_providers test_usage test_designer test_teams test_cluster test_library test_challenges test_operations test_evidence test_comparison test_pairwise test_agent_models test_team_calls test_studio_bridge test_calder_runtime test_retrieval test_knowledge test_memory test_lab test_graph test_chain test_datasets test_judging test_experiments test_target_eval test_launch
+python -B -m doctest docs/calder.md docs/graph.md docs/chains.md calder/memory.md calder/experiments.md calder/retrieval.md calder/evidence.md
 node --test test_graph_layout.js test_graph_model.js
 ```
 

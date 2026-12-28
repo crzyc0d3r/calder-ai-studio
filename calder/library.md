@@ -1,6 +1,30 @@
 # Vector library and feedback
 
-Open **Knowledge → Vector library**. Choose **Index project** to capture the current allowed records. You can also add a source by typing its text or reading a UTF-8 text file or a simple text PDF. Check the ID, title and extracted text before indexing. The project import skips unchanged records. When a project record conflicts with a manual edit, inspect that document and explicitly save the desired revision.
+Follow the [quick start](../README.md#quick-start) to start PostgreSQL with pgvector and Redis. Open **Knowledge → Vector library**. Choose **Index project** to capture the current allowed records. You can also add a source by typing its text or reading a UTF-8 text file or a simple text PDF. Check the ID, title and extracted text before indexing. The project import skips unchanged records. When a project record conflicts with a manual edit, inspect that document and explicitly save the desired revision.
+
+## Verify storage and search
+
+Run this example in a Python shell at the repository root. It opens a disposable PostgreSQL schema, publishes a source, then opens another connection to search the saved revision. No model credentials are needed.
+
+```pycon
+>>> from calder import storage
+>>> from calder.library import Index
+>>> from calder.testing import workspace
+>>> source = dict(id="F1", title="Express freight", text="Oakland orders arrive by noon.")
+>>> with workspace() as schema:
+...     with storage.connect(schema, owner="dispatch") as db:
+...         index = Index(db, "dispatch", "supplypilot")
+...         print(index.upsert([source], neural=False)["computed"])
+...     with storage.connect(schema, owner="dispatch") as db:
+...         print(db.execute("SELECT vector_dims(vector) FROM library_vectors").fetchone()[0])
+...         index = Index(db, "dispatch", "supplypilot")
+...         result = index.search("When do Oakland orders arrive?")
+...         print(result["hits"][0]["id"], result["hits"][0]["text"])
+1
+384
+F1 Oakland orders arrive by noon.
+
+```
 
 ## How search works
 
@@ -8,9 +32,11 @@ Every source version has a stable document ID, a revision, a content digest and 
 
 The offline engine uses a custom 384-dimensional signed projection of words and character trigrams. Enabling local neural embeddings additionally indexes passages using the configured local embedding model. Its model ID must be stable and unique for that embedding space. Changing weights or dimensions requires a fresh model ID and reindex. For a neural query, all active sources must have vectors from that model. Explicit neural requests use the local endpoint, require model permission and consume model quota. Passive views and library selection in Builder make no model calls.
 
-SQLite stores the normalized vectors as little-endian float32 arrays. **Exact** is the default search mode. It computes cosine similarity over all visible current passages. Cost scales linearly with the number and dimension of those passages.
+PostgreSQL stores each embedding in a native pgvector `vector` column. **Exact** is the default. One SQL query joins authorized revisions to their offsets and embeddings. It uses the negative inner product operator `<#>` with a leading minus to obtain cosine similarity for normalized vectors. An empty feature vector scores zero. The ranker receives passage text, offsets and scores. Exact search cost grows with the number and dimension of visible passages.
 
-**Approximate** uses multi-probe locality-sensitive hashing. Each new vector receives eight eight-bit signatures from 64 deterministic sparse random projections. The postings live in a SQLite primary-key index keyed by user, project, model, bucket and content digest. A second index maps matching digests to passage offsets. The first approximate query on an older library indexes any missing signatures from stored vectors without calling the model.
+When importing a previous workspace, the importer converts its little-endian float32 embeddings to `vector` entries. Keep the original model IDs and compare a known result before and after import. If a provider changes dimensions under the same ID, use a new model ID and index the documents again.
+
+**Approximate** uses multi-probe locality-sensitive hashing. Each new vector receives eight eight-bit signatures from 64 deterministic sparse random projections. The postings live in a PostgreSQL primary-key index keyed by user, project, model, bucket and content digest. A second index maps matching digests to passage offsets. The first approximate query on an older library indexes any missing signatures from stored vectors without calling the model.
 
 For each signature the query probes its own bucket and all eight one-bit neighbors. Exact bucket matches get three votes and neighboring matches get one. Only the current, authorized document revisions can reach the shortlist. The interface rescores up to 64 candidate passages using exact cosine similarity and the learned ranker. Exact record IDs in the question additionally pin those records for scoring. The passage counter shows vectors scored against the available current passages. It excludes bucket probes and metadata reads. This mode can miss relevant results. Compare it against exact search on your own queries before relying on it. At the API, supply `mode` as `lsh` or `exact` with a search request.
 
@@ -19,13 +45,13 @@ Candidates need a content match or a neural cosine of at least 0.55. The base sc
 ## What changes when you review a result
 
 1. **Accept** supplies a positive label. **Reject or correct** supplies a negative one and can designate another visible result as positive. Notes are audit context only. Each search can be rated once against the same source and model generation.
-2. The server records the original and learned rank and binary cross entropy before fitting that review. Shared match features and signed hashed interactions between query words and document revisions feed a logistic model. Each update takes a stochastic gradient step with weight decay. Search scores are ranking signals, not calibrated likelihoods of factual correctness.
+2. The server records the original and learned rank and binary cross entropy before fitting that review. Shared match features and signed hashed interactions between query words and document revisions feed a logistic model. Each update takes a stochastic gradient step with weight decay. Search scores indicate relative relevance. They cannot establish factual accuracy.
 3. Search again to inspect the new ranking. Mean reciprocal rank uses accepted and corrected results. A missing baseline result contributes zero. Log loss includes negative votes and averages the labels within each review. These measurements include repeat searches and selection bias. Use separately reviewed questions for generalization estimates.
 4. Evidence graph ratings independently train a search-method selector. It replays current votes from up to 100 recent matching runs, so changing a vote replaces the old signal. A matching explicit procedural rule takes priority. The memory response reports sample count, scores and pre-update loss against a constant 0.5 prior. Neither learner updates a language model.
 
 ## Scope, storage and limits
 
-Libraries are scoped by user and project. Document permissions apply on reads, imports, search and snapshot creation. Ranking weights and feedback use an additional source-policy scope. The memory capability is required. Edits and reviews require edit permission. Search and indexing reserve run quota. Running an evidence graph reserves a workflow run. Local SQLite journals retain document revisions, query text, feedback and model weights. Protect the database accordingly. The standard UI limits are 100,000 characters per document, 128 sources per upload, 256 new neural passages per batch, 1,024 current documents and two million active source characters.
+Libraries are scoped by user and project. Document permissions apply on reads, imports, search and snapshot creation. PostgreSQL row-level policies scope document rows to the bound owner. A narrower policy ties searches, model weights, reviews and index markers to a digest of the owner, project and document allowlist. Changing the allowlist selects a different ranking history. Concurrent edits and reviews take a transaction-level advisory lock on that owner and project, then check revision and generation before writing. The memory capability is required. Edits and reviews require edit permission. Search and indexing reserve run quota. Running an evidence graph reserves a workflow run. PostgreSQL retains document revisions, query text, feedback and model weights. Protect the database accordingly. The standard UI limits are 100,000 characters per document, 128 sources per upload, 256 new neural passages per batch, 1,024 current documents and two million active source characters.
 
 The JSON endpoint is `POST /lab/api/library`. Every body includes `project` and `action`. Actions include `status`, `seed`, `upsert`, `history`, `read`, `search` and `feedback`. For updates supply each document's current `base` revision. A review must supply the returned query token, the chosen source ID and a rating of 1 or −1. A rejection may include a correction ID and a short note.
 
@@ -53,4 +79,4 @@ Under **Agent or team**, select **Project agents** to compare retrieval methods 
 
 **Hallucination checks** separates four signals. False answers are responses on expected abstentions. Unsupported answers contain at least one claim without sufficient cited support. Reference conflicts measure disagreement with a positive label's reference answer. Contradictions measure conflicts among comparable claims. Each rate has its own eligible population. The checks use conservative text, numeric and polarity comparisons. A response can accurately quote a document yet fail to answer the question. Inspect category-level results and traces to distinguish these cases.
 
-Run the isolated regression tests with `python -B -S -m unittest test_library test_challenges`. They use temporary databases and simulated model responses.
+Run `python -B -m doctest calder/library.md` and `python -B -m unittest test_library test_challenges test_pg_vectors`. The database tests use isolated PostgreSQL schemas. They cover concurrent revisions, document access, vector dimensions, model changes and feedback. Neural calls in these tests use simulated responses.

@@ -1,36 +1,23 @@
-"""Read-only jobs with transactional SQLite leases and fenced result delivery."""
+"""Read-only jobs with transactional PostgreSQL leases and fenced result delivery."""
 from __future__ import annotations
 
 import argparse
-from contextlib import closing
 from datetime import datetime, timezone
 import json
 import os
-from pathlib import Path
 import re
 import secrets
-import sqlite3
+import psycopg
 from threading import Event, Thread
 import time
 
-from . import operations as ops
+from . import operations as ops, storage
 from .lab import Workbench, sample
 from .runtime import Team
 
 
 LEASE = 45
 ATTEMPTS = 3
-
-
-def schema(db):
-    ops._journal(db)
-    db.execute("""CREATE TABLE IF NOT EXISTS ops_jobs (
-        id TEXT PRIMARY KEY,owner TEXT NOT NULL,project TEXT NOT NULL,k TEXT NOT NULL,
-        created TEXT NOT NULL,updated TEXT NOT NULL,state TEXT NOT NULL,attempts INTEGER NOT NULL,
-        payload TEXT NOT NULL,worker TEXT,lease REAL,fence TEXT,result TEXT,
-        UNIQUE(owner,project,k))""")
-    db.execute("CREATE INDEX IF NOT EXISTS ops_jobs_claim ON ops_jobs(state, lease, created)")
-    db.execute("CREATE TABLE IF NOT EXISTS ops_workers (id TEXT PRIMARY KEY, seen REAL, projects TEXT, realm TEXT)")
 
 
 def enqueue(db,owner,project,body):
@@ -56,14 +43,15 @@ def enqueue(db,owner,project,body):
     if not isinstance(q,str) or not 2<=len(q.strip())<=320:
         raise ValueError("Enter a question of 2–320 characters.")
     payload=json.dumps(dict(question=ops.redact(q.strip()),mode=mode,source=source,revision=revision))
-    db.execute("BEGIN IMMEDIATE")
-    old=db.execute("SELECT id,payload FROM ops_jobs WHERE owner=? AND project=? AND k=?",
+    # Serialize the account limit and its idempotency check across projects.
+    storage.lock(db,"job-submit",owner)
+    old=db.execute("SELECT id,payload FROM ops_jobs WHERE owner=%s AND project=%s AND k=%s",
                    (owner,project,key)).fetchone()
     if old:
         if old[1]!=payload:
             raise ValueError("This operation key has already been used for another request.")
         return dict(id=old[0],reused=True)
-    pending=db.execute("SELECT count(*) FROM ops_jobs WHERE owner=? AND state IN ('queued','running')",
+    pending=db.execute("SELECT count(*) FROM ops_jobs WHERE owner=%s AND state IN ('queued','running')",
                        (owner,)).fetchone()[0]
     if pending>=25:
         raise ValueError("Up to 25 pending jobs are allowed per account.")
@@ -71,27 +59,27 @@ def enqueue(db,owner,project,body):
     job=secrets.token_hex(12)
     now=ops._now()
     db.execute("""INSERT INTO ops_jobs(id,owner,project,k,created,updated,state,attempts,payload)
-                  VALUES(?,?,?,?,?,?,'queued',0,?)""",(job,owner,project,key,now,now,payload))
+                  VALUES(%s,%s,%s,%s,%s,%s,'queued',0,%s)""",(job,owner,project,key,now,now,payload))
     ops._event(db,owner,"job.queued",project+" · "+job[:8])
     return dict(id=job,reused=False)
 
 
 def _realm():
-    path=os.environ.get("CALDER_ACCOUNTS")
-    return ops._digest(str(Path(path).resolve())) if path else "local"
+    accounts=os.environ.get("CALDER_ACCOUNTS")
+    return ops._digest(accounts) if accounts else "local"
 
 
 def status(db,owner,project):
-    workers=db.execute("SELECT id,seen,projects FROM ops_workers WHERE realm=? AND seen>?",
+    workers=db.execute("SELECT id,seen,projects FROM ops_workers WHERE realm=%s AND seen>%s",
                        (_realm(),time.time()-90))
     active=[dict(id=key.split(":")[-1],transport="broker" if key.startswith("net:") else "local",
                  seen=datetime.fromtimestamp(seen,timezone.utc).isoformat())
             for key,seen,projects in workers if project in json.loads(projects)
             and (not key.startswith("net:") or key.startswith("net:"+ops._digest(owner.org)[:16]+":"))]
-    counts=dict(db.execute("SELECT state,count(*) FROM ops_jobs WHERE owner=? AND project=? GROUP BY state",
+    counts=dict(db.execute("SELECT state,count(*) FROM ops_jobs WHERE owner=%s AND project=%s GROUP BY state",
                            (owner,project)))
     jobs=db.execute("""SELECT id,updated,state,attempts,payload FROM ops_jobs
-                       WHERE owner=? AND project=? ORDER BY created DESC,rowid DESC LIMIT 30""",(owner,project))
+                       WHERE owner=%s AND project=%s ORDER BY created DESC,seq DESC LIMIT 30""",(owner,project))
     return dict(workers=active,counts=counts,
                 jobs=[dict(id=k,updated=stamp,state=s,attempts=n,**json.loads(p))
                       for k,stamp,s,n,p in jobs])
@@ -104,7 +92,7 @@ def _job_id(job):
 
 
 def detail(db,owner,project,job):
-    row=db.execute("SELECT result,state FROM ops_jobs WHERE owner=? AND project=? AND id=?",
+    row=db.execute("SELECT result,state FROM ops_jobs WHERE owner=%s AND project=%s AND id=%s",
                    (owner,project,_job_id(job))).fetchone()
     if not row:
         raise ValueError("Job unavailable.")
@@ -113,8 +101,8 @@ def detail(db,owner,project,job):
 
 def cancel(db,owner,project,job):
     ops.require(owner,"jobs")
-    changed=db.execute("""UPDATE ops_jobs SET state='cancelled',updated=?,fence=NULL,lease=NULL
-        WHERE owner=? AND project=? AND id=? AND state IN ('queued','running')""",
+    changed=db.execute("""UPDATE ops_jobs SET state='cancelled',updated=%s,fence=NULL,lease=NULL
+        WHERE owner=%s AND project=%s AND id=%s AND state IN ('queued','running')""",
                        (ops._now(),owner,project,_job_id(job))).rowcount
     if changed:
         ops._event(db,owner,"job.cancelled",project+" · "+job[:8])
@@ -122,70 +110,77 @@ def cancel(db,owner,project,job):
 
 
 def _heartbeat(db,worker,projects,now):
-    db.execute("""INSERT INTO ops_workers VALUES(?,?,?,?)
-        ON CONFLICT(id) DO UPDATE SET seen=excluded.seen""",
+    db.execute("""INSERT INTO ops_workers VALUES(%s,%s,%s,%s)
+        ON CONFLICT(id) DO UPDATE SET seen=excluded.seen, projects=excluded.projects, realm=excluded.realm""",
                (worker,now,json.dumps(sorted(projects)),_realm()))
 
 
 def claim(db, worker, projects, *, now=None, owners=None):
-    """Recover expired jobs atomically. A new nonce revokes the previous worker's lease."""
-    with db:
-        now=time.time() if now is None else now
-        db.execute("BEGIN IMMEDIATE")
-        _heartbeat(db,worker,projects,now)
-        slots=",".join("?" for _ in projects)
-        scope="owner LIKE 'u:%'" if os.environ.get("CALDER_ACCOUNTS") else "owner NOT LIKE 'u:%'"
-        if owners is not None:
-            if not owners:
-                return None
-            scope="owner IN ("+",".join("?" for _ in owners)+")"
-        params=(*(owners or []),*projects,now,ATTEMPTS)
-        db.execute(f"""UPDATE ops_jobs SET state='failed',result=?,updated=?,lease=NULL,fence=NULL
-            WHERE {scope} AND project IN ({slots}) AND state='running'
-            AND lease<=? AND attempts>=?""",
-            (json.dumps(dict(error="Worker lease expired repeatedly.")),ops._now(),*params))
-        row=db.execute(f"""SELECT id,owner,project,payload FROM ops_jobs
-            WHERE {scope} AND project IN ({slots}) AND (state='queued' OR (state='running' AND lease<=?))
-            AND attempts<? ORDER BY created,rowid LIMIT 1""",params).fetchone()
-        if row:
-            job,owner,project,payload=row
-            fence=secrets.token_hex(16)
-            db.execute("""UPDATE ops_jobs SET state='running',updated=?,attempts=attempts+1,
-                          worker=?,lease=?,fence=? WHERE id=?""",(ops._now(),worker,now+LEASE,fence,job))
-            return dict(id=job,owner=owner,project=project,payload=json.loads(payload),fence=fence)
+    """Commit one claim before doing any work, skipping rows held by other workers."""
+    now=time.time() if now is None else now
+    projects=list(projects)
+    _heartbeat(db,worker,projects,now)
+    if owners is None:
+        scope="left(owner,2)='u:'" if os.environ.get("CALDER_ACCOUNTS") else "left(owner,2)<>'u:'"
+        params=(projects,now,ATTEMPTS)
+    else:
+        scope="owner=ANY(%s::text[])"
+        params=(list(owners),projects,now,ATTEMPTS)
+    # Avoid blocking unrelated claims on a locked final-attempt row.
+    db.execute(f"""WITH exhausted AS (
+            SELECT id FROM ops_jobs
+            WHERE {scope} AND project=ANY(%s::text[]) AND state='running'
+              AND lease<=%s AND attempts>=%s FOR UPDATE SKIP LOCKED
+        ) UPDATE ops_jobs AS j SET state='failed',result=%s,updated=%s,lease=NULL,fence=NULL
+          FROM exhausted WHERE j.id=exhausted.id""",
+        (*params,json.dumps(dict(error="Worker lease expired repeatedly.")),ops._now()))
+    fence=secrets.token_hex(16)
+    row=db.execute(f"""WITH next_job AS (
+            SELECT id FROM ops_jobs
+            WHERE {scope} AND project=ANY(%s::text[])
+              AND (state='queued' OR (state='running' AND lease<=%s)) AND attempts<%s
+            ORDER BY created,seq LIMIT 1 FOR UPDATE SKIP LOCKED
+        ) UPDATE ops_jobs AS j SET state='running',updated=%s,attempts=j.attempts+1,
+                worker=%s,lease=%s,fence=%s
+          FROM next_job WHERE j.id=next_job.id
+          RETURNING j.id,j.owner,j.project,j.payload""",
+        (*params,ops._now(),worker,now+LEASE,fence)).fetchone()
+    db.commit()
+    if row:
+        job,owner,project,payload=row
+        return dict(id=job,owner=owner,project=project,payload=json.loads(payload),fence=fence)
 
 
 def renew(db,job):
-    with db:
-        now=time.time()
-        return bool(db.execute("""UPDATE ops_jobs SET lease=? WHERE id=? AND state='running'
-            AND fence=? AND lease>?""",(now+LEASE,job["id"],job["fence"],now)).rowcount)
+    changed=db.execute("""UPDATE ops_jobs SET lease=extract(epoch FROM clock_timestamp())+%s
+        WHERE id=%s AND state='running' AND fence=%s AND lease>extract(epoch FROM clock_timestamp())""",
+        (LEASE,job["id"],job["fence"])).rowcount
+    db.commit()
+    return bool(changed)
 
 
 def _keep_alive(database,job,worker,projects,stop):
-    with closing(sqlite3.connect(database,timeout=5)) as db:
-        while not stop.wait(LEASE/3):
-            try:
+    while not stop.wait(LEASE/3):
+        try:
+            with storage.connect(database) as db:
+                _heartbeat(db,worker,projects,time.time())
                 if not renew(db,job):
                     return
-                with db:
-                    _heartbeat(db,worker,projects,time.time())
-            except sqlite3.OperationalError:
-                continue
+        except psycopg.OperationalError:
+            continue
 
 
 def finish(db,job,result,*,failed=False,owner=None):
     """A cancelled, expired or reassigned job cannot publish a late result."""
-    with db:
-        key=job["id"]
-        state="failed" if failed else "completed"
-        changed=db.execute("""UPDATE ops_jobs SET state=?,updated=?,result=?,lease=NULL,fence=NULL
-            WHERE id=? AND fence=? AND state='running' AND lease>?""",
-            (state,ops._now(),json.dumps(ops.redact(result),allow_nan=False),
-             key,job["fence"],time.time())).rowcount
-        if changed and owner is not None:
-            ops._event(db,owner,"job."+state,job["project"]+" · "+key[:8])
-        return bool(changed)
+    key=job["id"]
+    state="failed" if failed else "completed"
+    changed=db.execute("""UPDATE ops_jobs SET state=%s,updated=%s,result=%s,lease=NULL,fence=NULL
+        WHERE id=%s AND fence=%s AND state='running' AND lease>extract(epoch FROM clock_timestamp())""",
+        (state,ops._now(),json.dumps(ops.redact(result),allow_nan=False),key,job["fence"])).rowcount
+    if changed and owner is not None:
+        ops._event(db,owner,"job."+state,job["project"]+" · "+key[:8])
+    db.commit()
+    return bool(changed)
 
 
 def capture(lab,owner,project,payload):
@@ -216,38 +211,39 @@ def investigate(lab,owner,project,payload):
 
 
 def work_once(lab, worker, *, dispatch=investigate):
-    with closing(sqlite3.connect(lab.database,timeout=8)) as db:
-        schema(db)
+    with storage.connect(lab.database) as db:
         job=claim(db,worker,lab.projects)
-        if not job:
-            return False
-        stopped=Event()
-        thread=Thread(target=_keep_alive,args=(lab.database,job,worker,lab.projects,stopped),daemon=True)
-        thread.start()
-        owner=None
-        try:
-            owner=ops.resolve(job["owner"],lab.database)
-            if not owner:
-                raise ValueError("Access has changed.")
-            ops.require(owner,"jobs")
-            with ops.bind(owner):
-                result=dispatch(lab,owner,job["project"],job["payload"])
-            if not ops.resolve(job["owner"],lab.database):
-                raise ValueError("Access has changed.")
-            finish(db,job,result,owner=owner)
-        except Exception:
-            # Never serialize connector paths, credentials or third-party exception contents.
-            finish(db,job,dict(error="Check access, the configured source and project records."),
-                   failed=True,owner=owner)
-        finally:
-            stopped.set()
-            thread.join(timeout=1)
-        return True
+    if not job:
+        return False
+    stopped=Event()
+    thread=Thread(target=_keep_alive,args=(lab.database,job,worker,lab.projects,stopped),daemon=True)
+    thread.start()
+    owner=None
+    failed=False
+    try:
+        owner=ops.resolve(job["owner"],lab.database)
+        if not owner:
+            raise ValueError("Access has changed.")
+        ops.require(owner,"jobs")
+        with ops.bind(owner):
+            result=dispatch(lab,owner,job["project"],job["payload"])
+        if not ops.resolve(job["owner"],lab.database):
+            raise ValueError("Access has changed.")
+    except Exception:
+        # Never serialize connector paths, credentials or third-party exception contents.
+        failed=True
+        result=dict(error="Check access, the configured source and project records.")
+    finally:
+        stopped.set()
+        thread.join(timeout=1)
+    with storage.connect(lab.database) as db:
+        finish(db,job,result,failed=failed,owner=owner)
+    return True
 
 
 def main():
     parser=argparse.ArgumentParser(description="Consume read-only Calder jobs on this host.")
-    parser.add_argument("--db",type=Path)
+    parser.add_argument("--db",help="PostgreSQL workspace schema")
     parser.add_argument("--suite",action="store_true",help="Use the installed business products")
     parser.add_argument("--once",action="store_true",help="Claim at most one job, then stop")
     args=parser.parse_args()
@@ -258,7 +254,7 @@ def main():
             run.DB=args.db
         lab=lab_bridge.build(run.DB,run.PRODUCTS,run.transact)
     else:
-        lab=Workbench(args.db or "calder.sqlite3")
+        lab=Workbench(args.db or storage.database("calder"))
     worker=secrets.token_hex(5)
     print("Worker",worker,"watching",", ".join(lab.projects),flush=True)
     try:
@@ -271,8 +267,8 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
-        with closing(sqlite3.connect(lab.database,timeout=5)) as db,db:
-            db.execute("DELETE FROM ops_workers WHERE id=?",(worker,))
+        with storage.connect(lab.database) as db:
+            db.execute("DELETE FROM ops_workers WHERE id=%s",(worker,))
 
 
 if __name__=="__main__":

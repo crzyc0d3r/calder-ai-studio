@@ -51,28 +51,20 @@ def report(rows):
         for (role,profile,model),group in grouped.items()])
 
 
-def _schema(db):
-    db.execute("""CREATE TABLE IF NOT EXISTS calder_usage (
-        owner TEXT,project TEXT,engine TEXT,run TEXT,created TEXT,ordinal INTEGER,
-        role TEXT,profile TEXT,model TEXT,prompt INTEGER,completion INTEGER,total INTEGER,
-        cost_usd REAL,status TEXT,ms REAL,PRIMARY KEY(owner,project,engine,run,ordinal))""")
-
-
 def save(db,owner,project,engine,key,created,rows,*,first=0):
     if not rows:
         return
-    _schema(db)
-    db.executemany("""INSERT INTO calder_usage
-        (owner,project,engine,run,created,ordinal,role,profile,model,prompt,completion,total,cost_usd,status,ms)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",[
-        (owner,project,engine,key,created,i,r["role"],r["profile"],r["model"],r["prompt"],
-         r["completion"],r["total"],r["cost_usd"],r["status"],r["ms"]) for i,r in enumerate(rows,first)])
+    with db.cursor() as cursor:
+        cursor.executemany("""INSERT INTO calder_usage
+            (owner,project,engine,run,created,ordinal,role,profile,model,prompt,completion,total,cost_usd,status,ms)
+            VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",[
+            (owner,project,engine,key,created,i,r["role"],r["profile"],r["model"],r["prompt"],
+             r["completion"],r["total"],r["cost_usd"],r["status"],r["ms"]) for i,r in enumerate(rows,first)])
 
 
 def history(db,owner,project):
-    _schema(db)
     cursor=db.execute("""SELECT engine,run,created,role,profile,model,prompt,completion,total,cost_usd,status,ms
-        FROM calder_usage WHERE owner=? AND project=? ORDER BY created DESC,ordinal""",(owner,project))
+        FROM calder_usage WHERE owner=%s AND project=%s ORDER BY created DESC,ordinal""",(owner,project))
     columns=[c[0] for c in cursor.description]
     rows=[dict(zip(columns,r)) for r in cursor]
     runs=defaultdict(list)

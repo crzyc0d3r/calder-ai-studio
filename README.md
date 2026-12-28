@@ -4,7 +4,7 @@
 
 Calder Coffee has promised to install espresso machines at twelve Meridian hotels. Two sites are outside the service area. One delivery is running late. A supplier has billed for machines that have yet to arrive. A signed waiver changes what Calder can charge.
 
-Work the cases in five browser applications, build a specialist to investigate them, then follow the retrieved records, tool calls and citations behind each answer. The Python runtimes for agents, retrieval, chains and workflow graphs are built here. The default demo runs offline with Python’s standard library, SQLite and a browser.
+Work the cases in five browser applications, build a specialist to investigate them, then follow the retrieved records, tool calls and citations behind each answer. The Python runtimes for agents, retrieval, chains and workflow graphs are built here. PostgreSQL stores business records and traces. pgvector ranks passages, and Redis caches case reports and coordinates scheduler polls. The default agent can work without an external model.
 
 [Quick start](#quick-start) · [Five apps](#five-business-applications) · [Connected rollout](#the-connected-rollout) · [Studio](#working-in-studio) · [Models](#using-a-language-model) · [Evaluations](#evaluating-a-change) · [Architecture](#how-the-runtime-works) · [Tests](#running-the-tests)
 
@@ -12,15 +12,25 @@ Work the cases in five browser applications, build a specialist to investigate t
 
 ## Quick start
 
-From the directory containing [run.py](run.py), use **Python 3.11 or later** with the standard `sqlite3` module.
+Start in the directory containing [run.py](run.py). Install **Python 3.11+** and **Docker Compose** with Linux containers. The database image includes PostgreSQL 17 and pgvector. Redis 7 handles short-lived state. No model download, API key or frontend build is required.
+
+Create a private `.env` **once** in a fresh checkout. This command generates three independent secrets and refuses to overwrite an existing file. Keep the file outside source control. An existing data volume requires its original credentials.
 
 ```sh
-python -B -S run.py
+python -c "import secrets; f=open('.env','x'); [print('CALDER_'+k+'_PASSWORD='+secrets.token_hex(32),file=f) for k in ('ADMIN','DB','REDIS')]; f.close()"
+```
+
+Use your active Python environment for the server. If you have an existing installation, [import the previous records](#import-an-existing-installation) after starting the services and before starting the server.
+
+```sh
+python -m pip install -r requirements.txt
+docker compose up -d --wait postgres redis
+python -B run.py
 ```
 
 Open [the five applications](http://127.0.0.1:48850/) or [Calder AI Studio](http://127.0.0.1:48850/lab/?view=overview). All localhost links below use the default ports. The server prints its actual address at startup. Stop it with **Ctrl+C**.
 
-No package install, API key, model download, Node.js build or external database is required to run the demo. Use synthetic records. The demo writes its own SQLite database in the project directory.
+For a containerized server, use `docker compose up -d --build --wait workspace` in place of `python -B run.py`. Check [service readiness](http://127.0.0.1:48850/healthz) and `docker compose ps`. The default ports bind to loopback. Use synthetic records. Stop the containers with `docker compose stop`. The named PostgreSQL volume retains data between starts.
 
 ### Try a question with a checkable answer
 
@@ -36,9 +46,9 @@ No package install, API key, model download, Node.js build or external database 
 
 | Goal | Command from the repository root | What opens |
 | --- | --- | --- |
-| Use another port | `python -B -S run.py --port 48860` | [Suite on port 48860](http://127.0.0.1:48860/) |
-| Learn Studio without the five products | `python -B -S -m calder` | [Atlas Museum](http://127.0.0.1:48851/lab/?project=atlas&view=playground), a separate projector inventory case |
-| Run the full suite in Docker | `docker compose up --build` | [Suite on port 48850](http://127.0.0.1:48850/), with the `cases` volume mounted at `/data` |
+| Use another port | `python -B run.py --port 48860` | [Suite on port 48860](http://127.0.0.1:48860/) |
+| Learn Studio without the five products | `python -B -m calder` | [Atlas Museum](http://127.0.0.1:48851/lab/?project=atlas&view=playground), a separate projector inventory case |
+| Run the full suite in Docker | `docker compose up --build` | [Suite on port 48850](http://127.0.0.1:48850/), with records in the PostgreSQL `calder_pg` volume |
 | Inspect an exported trace locally | Open [viewer/trace.html](viewer/trace.html) in your browser | [Standalone trace viewer guide](docs/viewer.md) |
 
 Use one server per port. Building the container requires the Python base image. The Compose configuration does not pass host model variables into the container. Loopback inside a container refers to that container.
@@ -159,14 +169,14 @@ Start the model server and load a model. Use its exact identifier in the same te
 
 ```powershell
 $env:CALDER_MODEL = 'your-loaded-model-id'
-python -B -S run.py
+python -B run.py
 ```
 
 **Ollama** uses `http://127.0.0.1:11434/v1`.
 
 ```powershell
 $env:CALDER_OLLAMA_MODEL = 'your-installed-model-tag'
-python -B -S run.py
+python -B run.py
 ```
 
 Open [Settings → Models](http://127.0.0.1:48850/lab/?project=supplypilot&view=settings) and choose **Save choices**. The first configured local model is the initial choice for a new project in a fresh tab. To isolate generation, select **All offline**, assign just the writer and save.
@@ -189,8 +199,8 @@ The coordinator needs tool-calling support. Writers need compatible structured r
 | `CALDER_PROVIDERS_JSON` | Server-owned profiles for compatible endpoints. Each profile specifies an ID, label, provider, model and base URL. A `key_env` entry names a separate credential variable. |
 | `CALDER_EMBED_MODEL` | Loaded local embedding model for optional neural retrieval. Enable it under **Evidence selection**. |
 | `CALDER_RERANK_MODEL` | Optional reranker. The `nomic-pairs` option fits a local ranking head on title and passage pairs. |
-| `DEMO_DB` | Path to the suite database. Use the same path for the server and any local worker. |
-| `CALDER_ACCOUNTS` | Optional account database for roles, project permissions and quotas. |
+| `CALDER_WORKSPACE` | PostgreSQL schema for the project. Point each local worker to the same schema as its server. |
+| `CALDER_ACCOUNTS` | Optional separate PostgreSQL account schema for roles, project permissions and quotas. |
 
 The [model guide](docs/calder.md) includes endpoint and pricing examples. Remote inference can transmit selected records and incur charges. Review the confirmation before running. Costs use configured rates per million tokens. Missing usage or rates may leave a total unknown. Local profiles use zero API rates and exclude hardware costs.
 
@@ -234,6 +244,7 @@ Calder implements the orchestration, search and graph viewer directly in Python 
 
 | Layer | Implementation | Responsibility |
 | --- | --- | --- |
+| Storage | [storage.py](calder/storage.py), [SQL migrations](calder/migrations/), [Compose](compose.yaml) | Check out pooled PostgreSQL connections, bind tenant policies, rank vectors and coordinate through Redis. |
 | Product server | [run.py](run.py), [workflows.py](workflows.py), [lab_bridge.py](lab_bridge.py) | Load the five products, capture allowed records and check case revisions before a write. |
 | Chain engine | [chain.py](chain.py), [research.py](research.py), [studio.py](studio.py) | Compose tools, parallel branches, routes, templates and parsers. Record nested calls and timings. |
 | Business workflow engine | [flow.py](flow.py), [rollout.py](rollout.py) | Advance named states, wait for decisions, resume checkpoints and validate the connected scenario. |
@@ -281,55 +292,79 @@ This example runs without a web server. The order lookup feeds two parallel step
 
 ![Read-only evidence queries and resumable business decisions follow different execution paths](docs/engine.svg)
 
-A question reads a snapshot. A product command submits the expected case revision. For a valid command the server saves the revised case, event and decision trace in one SQLite transaction. A stale change receives HTTP 409. Reload and inspect the current records before submitting again.
+A question reads a snapshot. A product command submits the expected case revision. For a valid command the server saves the revised case, event and decision trace in one PostgreSQL transaction. A stale change receives HTTP 409. Reload and inspect the current records before submitting again.
 
 ## Local data and operations
 
 | Data | Location and lifetime |
 | --- | --- |
-| Five-app suite | `workspace.sqlite3` by default. Demo data is scoped by a browser session cookie. The cookie lasts 30 days. |
-| Atlas standalone | `calder.sqlite3` by default. The standalone server uses its own project and session. |
+| Five-app suite | PostgreSQL schema `workspace` by default. Demo data is scoped by a browser session cookie. The cookie lasts 30 days. |
+| Atlas standalone | PostgreSQL schema `calder` by default. The standalone server uses its own project and session. |
 | Model assignments and selected saved version | Per project and account in the current browser tab. A saved definition keeps its own versioned configuration. |
 | Chain presets | Browser local storage. A named preset can contain a trial note. Applied app settings exclude the note. |
-| History | The list combines recent chain and decision runs, project-agent snapshots, saved agent and workflow runs, and evaluation reports. Older records can remain in SQLite. |
+| History | The list combines recent chain and decision runs, project-agent snapshots, saved agent and workflow runs, and evaluation reports. Older records can remain in PostgreSQL. |
 | Exports | Trace JSON and reports can contain source text, prompts, model output and case details. Inspect them before sharing. |
 
-To start a separate experiment without changing your normal database, use a fresh path and a different port in a new terminal.
+### How writes and background work stay isolated
+
+[Numbered migrations](calder/migrations/) run under a PostgreSQL advisory lock on first connection. The server checks the applied SQL checksums. Add a new numbered file to evolve an existing installation. Each schema contains a migration ledger. The pool resets the session before another request can use it. Row policies enforce the request owner and the document library’s access scope. Maintenance connections, worker leases and account lookup need wider access. Protect database credentials and restrict service access.
+
+The five apps serialize concurrent changes to the same case and reject stale revisions. Independent cases can proceed concurrently. Job consumers use `FOR UPDATE SKIP LOCKED`, expiring leases and per-attempt tokens. Redis coordinates scheduler polls across processes and caches derived reports for two minutes. Each cache key includes the workspace, owner, product, revision and state. PostgreSQL retains the job queue and authoritative records.
+
+The library uses pgvector for similarity over permitted passages. Its approximate search narrows candidates before scoring. GraphRAG follows edges from an authorized document snapshot with a recursive SQL query. Standalone in-process search and the broker’s compute-only workers can operate on supplied snapshots without database credentials. See the [retrieval guide](calder/retrieval.md) and [memory guide](calder/memory.md) for details.
+
+To start a separate experiment, use a fresh workspace name and a different port in a new terminal.
 
 ```powershell
-$env:DEMO_DB = Join-Path $env:TEMP ("calder-" + [guid]::NewGuid() + ".sqlite3")
-python -B -S run.py --port 48860
+$env:CALDER_WORKSPACE = "demo_" + [guid]::NewGuid().ToString("N")
+python -B run.py --port 48860
 ```
 
-For queued investigations, start a second terminal in the default suite directory and run `python -B -S -m calder.worker --suite --db workspace.sqlite3`. If you changed the database location, pass the same absolute path to the worker. Match its model and account configuration to the server. The regular server starts the team scheduler itself.
+For queued investigations, start a second terminal in the default suite directory and run `python -B -m calder.worker --suite --db workspace`. If you changed the workspace name, pass that name to the worker. Match its model and account configuration to the server. The regular server starts the team scheduler itself.
 
 The [operations guide](calder/operations.md) covers local accounts, quotas, background workers, broker setup, read-only MCP tools, optional file and HTTPS connectors, and Docker Compose. These integrations need separate configuration. The sample payments, freight, signatures and journal entries are simulations. Use synthetic data and keep the local server on loopback.
 
-## Running the tests
+### Import an existing installation
 
-Run both Python commands. The first discovers the root tests. The second names each product test module explicitly because the product folders are not regular Python packages.
+Stop previous servers, schedulers and workers that can write to the legacy files. Keep a backup. The [one-way importer](calder/import_legacy.py) is the only application module that reads SQLite. It opens the original in read-only mode, checks its integrity, creates the PostgreSQL schema if necessary and rejects any destination that already contains application records. It compares every field after conversion, including compressed payloads and float32 vectors. Each file is a separate transaction.
+
+Run the first command for a rehearsal. It leaves the schema ready and rolls back imported records. Run the second to persist the verified copy. For standalone Studio and the ledger replica, use the last two examples only if those files exist. Omit `--apply` to rehearse either one.
 
 ```sh
-python -B -S -m unittest discover -s . -p "test_*.py" -q
-python -B -S -m unittest bidforge.test_product supplypilot.test_product fieldsense.test_product invoiceiq.test_product revenueguard.test_product -q
+python -B -m calder.import_legacy workspace.sqlite3 --schema workspace
+python -B -m calder.import_legacy workspace.sqlite3 --schema workspace --apply
+python -B -m calder.import_legacy calder.sqlite3 --schema calder --apply
+python -B -m calder.import_legacy sandbox-books.sqlite3 --schema sandbox_books --apply
+```
+
+For account-based installations, first import the account file into its own schema. On workspace import add `--account-source` with the original account file path and `--account-schema` with the destination account schema. Shared organization rollouts use a scope derived from this mapping. Start the app and workers with `CALDER_ACCOUNTS` set to that schema. Keep your previous browser profile and hostname to retain the original session.
+
+## Running the tests
+
+Start PostgreSQL and Redis as above, then run both Python commands. The first discovers the root tests. The second names each product test module explicitly because the product folders are not regular Python packages.
+
+```sh
+python -B -m unittest discover -s . -p "test_*.py" -q
+python -B -m unittest bidforge.test_product supplypilot.test_product fieldsense.test_product invoiceiq.test_product revenueguard.test_product -q
 ```
 
 Run the documentation examples and, with Node.js installed, the graph model and layout tests.
 
 ```sh
-python -B -S -m doctest README.md docs/chains.md docs/graph.md docs/calder.md docs/rollout.md
-python -B -S -m doctest calder/designer.md calder/teams.md calder/library.md calder/memory.md calder/experiments.md calder/retrieval.md calder/evidence.md calder/operations.md
+python -B -m doctest README.md docs/chains.md docs/graph.md docs/calder.md docs/rollout.md
+python -B -m doctest calder/designer.md calder/teams.md calder/library.md calder/knowledge.md calder/memory.md calder/experiments.md calder/retrieval.md calder/evidence.md calder/operations.md
 node --test test_graph_layout.js test_graph_model.js
 ```
 
-For a fast business check, run `python -B -S -m unittest test_rollout -q`. The test suite uses temporary databases and loopback ports. It covers session isolation, versioned runs, stale edits, blocked approvals, source restrictions, model usage, failed inference, workflow routing and paired comparisons. Passing these tests does not certify a particular external model or production environment.
+For a fast business check, run `python -B -m unittest test_rollout -q`. The test suite uses temporary PostgreSQL schemas and loopback ports. It covers session isolation, versioned runs, stale edits, blocked approvals, source restrictions, model usage, failed inference, workflow routing and paired comparisons. Passing these tests does not certify a particular external model or production environment.
 
 ## Troubleshooting
 
 | Symptom | What to check |
 | --- | --- |
+| The server reports storage unavailable | Check `docker compose ps`, `/healthz` and the service settings in the [operations guide](calder/operations.md). Use the original `.env` for an existing volume. |
 | Port 48850 is occupied | Use `--port 48860`, then use that port in each local link. |
-| A previous case looks empty | Use the same database, browser profile, hostname and account. Switching from `127.0.0.1` to `localhost` changes the browser’s cookie scope. |
+| A previous case looks empty | Use the same workspace schema, browser profile, hostname and account. Switching from `127.0.0.1` to `localhost` changes the browser’s cookie scope. |
 | The preview says Offline | Check **Settings → Models**, save the assignments, then submit a question. A preview does not start inference. |
 | A saved agent still uses an older model | Open its version in Builder, select the intended writer, save a new version and select it. Update dependent team steps as needed. |
 | Evaluate cannot run a team | Check for approval steps, timers, MCP access or live memory. Keep the live workflow intact and save a separate version suitable for frozen inputs. |

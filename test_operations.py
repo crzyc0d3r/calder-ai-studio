@@ -9,7 +9,6 @@ import json
 import os
 from pathlib import Path
 import secrets
-import sqlite3
 from tempfile import TemporaryDirectory
 from threading import Thread
 import time
@@ -17,6 +16,10 @@ import unittest
 from unittest.mock import patch
 from urllib.parse import urlencode
 
+from psycopg import sql
+
+from calder import storage
+from calder.testing import workspace
 from calder import operations as ops, worker
 from calder.__main__ import Handler
 from calder.lab import Workbench
@@ -26,8 +29,8 @@ from calder.memory import Memory
 class LabTest(unittest.TestCase):
     def setUp(self):
         self.root=Path(self.enterContext(TemporaryDirectory()))
-        self.db=self.root/"lab.sqlite3"
-        self.accounts=self.root/"users.sqlite3"
+        self.db = self.enterContext(workspace())
+        self.accounts = self.enterContext(workspace())
         self.enterContext(patch.dict(os.environ,CALDER_ACCOUNTS="",CALDER_CONNECTOR_FILE="",
                                      CALDER_CONNECTOR_URL="",CALDER_CONNECTOR_TOKEN="",
                                      CALDER_MODEL="",CALDER_PROVIDERS_JSON="[]",CALDER_OLLAMA_MODEL=""))
@@ -38,7 +41,7 @@ class LabTest(unittest.TestCase):
         self.project="atlas"
 
     def account(self,name="alex",role="operator",org="agency",**policy):
-        os.environ["CALDER_ACCOUNTS"]=str(self.accounts)
+        os.environ["CALDER_ACCOUNTS"]=self.accounts
         ops.provision(self.accounts,org,name,role,password=self.password,**policy)
 
     def identity(self,name="alex",org="agency"):
@@ -47,6 +50,20 @@ class LabTest(unittest.TestCase):
 
     def op(self,action="status",**data):
         return ops.handle(self.owner,dict(project=self.project,action=action,**data))
+
+    def assert_not_stored(self, database, required_table, *secrets):
+        """Check every application table in the disposable test schema, including bytea values."""
+        with storage.connect(database) as db:
+            tables = db.execute("SELECT tablename FROM pg_tables WHERE schemaname=%s", (database,)).fetchall()
+            self.assertIn((required_table,), tables)
+            for table, in tables:
+                query = sql.SQL("SELECT * FROM {}").format(sql.Identifier(database, table))
+                rows = db.execute(query)
+                if table == required_table:
+                    self.assertGreater(rows.rowcount, 0)
+                for row in rows:
+                    for secret in secrets:
+                        self.assertNotIn(secret, repr(row), table)
 
 
 class AccessTests(LabTest):
@@ -194,9 +211,9 @@ class PolicyTests(LabTest):
 
     def test_password_not_saved_and_logins_rate_limited(self):
         self.account()
-        self.assertNotIn(self.password.encode(),self.accounts.read_bytes())
+        self.assert_not_stored(self.accounts, "ops_accounts", self.password)
         token=ops._login(self.accounts,"agency","alex",self.password)
-        self.assertNotIn(token.encode(),self.accounts.read_bytes())
+        self.assert_not_stored(self.accounts, "ops_sessions", token, self.password)
         with patch("calder.operations.time.time",return_value=time.time()+86400):
             self.assertIsNone(ops._session(self.accounts,token,self.db))
         for _ in range(6):
@@ -276,7 +293,7 @@ class PolicyTests(LabTest):
         lab=Workbench(self.db)
         lab.open(self.owner,"atlas",dict(action="run"))
         lab.open("elsewhere","atlas",dict(action="run"))
-        with closing(sqlite3.connect(self.db)) as db,db:
+        with storage.connect(self.db) as db:
             db.execute("UPDATE calder_runs SET created='2020-01-01' WHERE project='atlas'")
             with patch("calder.memory._utcnow",return_value=__import__("datetime").datetime(2020,1,1)):
                 Memory(db,self.owner,"atlas").remember("episodic","Old note")
@@ -287,7 +304,7 @@ class PolicyTests(LabTest):
             self.op("retention",days=29,confirm=preview["token"])
         self.assertTrue(self.op("retention",days=30,confirm=preview["token"])["applied"])
         self.assertEqual(sum(self.op("retention",days=30)["counts"].values()),0)
-        with closing(sqlite3.connect(self.db)) as db:
+        with storage.connect(self.db) as db:
             self.assertEqual(db.execute("SELECT owner FROM calder_runs").fetchall(),[("elsewhere",)])
             self.assertNotIn("Old note",[m["text"] for m in Memory(db,self.owner,"atlas").recent()])
 
@@ -334,7 +351,7 @@ class RemoteConnectorTests(LabTest):
         self.assertEqual(self.client.request.call_count,2)
         for sensitive in (self.token,"records.invalid"):
             self.assertNotIn(sensitive,str((self.op(),status,records,result)))
-            self.assertNotIn(sensitive.encode(),self.db.read_bytes())
+        self.assert_not_stored(self.db, "ops_jobs", self.token, "records.invalid")
 
     def test_fail_closed_on_missing_or_invalid_configuration(self):
         for url in ("http://records.invalid", "https://user:password@records.invalid", "https://bad.invalid/#private",
@@ -393,7 +410,7 @@ class WorkerTests(LabTest):
 
     def test_lease_fencing_and_cancellation(self):
         job=self.submit()
-        with closing(sqlite3.connect(self.db)) as db:
+        with storage.connect(self.db) as db:
             old=worker.claim(db,"old",["atlas"])
             self.assertTrue(worker.renew(db,old))
             self.assertIsNone(worker.claim(db,"current",["atlas"]))
@@ -408,7 +425,7 @@ class WorkerTests(LabTest):
 
     def test_poison_job_exhausts_retry_budget(self):
         job=self.submit()
-        with closing(sqlite3.connect(self.db)) as db:
+        with storage.connect(self.db) as db:
             start=time.time()
             for i in range(worker.ATTEMPTS):
                 self.assertTrue(worker.claim(db,"retry",["atlas"],now=start+100*i))

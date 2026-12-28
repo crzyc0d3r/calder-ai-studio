@@ -199,7 +199,7 @@ globalThis.CalderRollout = (() => {
         ${state.role==='admin'?`<button class="line" data-replica="${system.paused?'resume_sync':'pause_sync'}">${system.paused?'Resume and retry':'Pause'} ${system.name}</button>`:''}
       </div>
       <p>${system.paused?'Events are retained while this adapter is paused.':
-        mode==='Local SQLite'?'Committed events feed four separate sandbox ledgers. Reconcile retries any missing or mismatched entries.':
+        mode==='Local PostgreSQL'?'Committed events feed four separate sandbox ledgers. Reconcile retries any missing or mismatched entries.':
         'Reconcile sends committed events to the loopback service. Totals show the last confirmed entries.'}</p>
       ${latest?records(ledger):''}
       ${system.entries.length?`<h4>${system.name} ledger</h4>`:'<small>No deliveries yet for this adapter.</small>'}

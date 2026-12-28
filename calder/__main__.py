@@ -2,7 +2,8 @@
 import argparse
 import json
 import re
-import sqlite3
+import psycopg
+from . import storage
 from http.cookies import SimpleCookie, CookieError
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from secrets import token_urlsafe
@@ -44,7 +45,7 @@ class Handler(BaseHTTPRequestHandler):
                 serve(self,self.server.lab)
         except (ValueError,CookieError,RecursionError) as exc:
             self.send({"detail":str(exc)[:200]},status=422)
-        except sqlite3.Error:
+        except psycopg.Error:
             self.send({"detail":"Unable to store this experiment."},status=500)
         except (BrokenPipeError,ConnectionResetError,TimeoutError):
             return
@@ -55,11 +56,13 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     parser=argparse.ArgumentParser(description="Open the Calder AI workbench locally")
     parser.add_argument("--port",type=int,default=48851)
-    parser.add_argument("--db",default="calder.sqlite3")
+    parser.add_argument("--db",default=storage.database("calder"))
     args=parser.parse_args()
     with ThreadingHTTPServer(("127.0.0.1",args.port),Handler) as server:
         server.lab=Workbench(args.db)
         from . import teams
+        if not storage.health(server.lab.database):
+            raise SystemExit("PostgreSQL or Redis unavailable. Check docker compose ps and .env.")
         teams.serve(server.lab.database)
         print(f"Open http://127.0.0.1:{server.server_port}/lab/",flush=True)
         server.serve_forever()

@@ -46,20 +46,20 @@ To simulate an integration failure, select CRM and choose **Pause CRM** before a
 
 ### Optional separate loopback ledger
 
-By default the adapter ledgers and delivery queue use SQLite in the Studio workspace. To test an independent process, run the following command from the suite root in another PowerShell window.
+By default the adapter ledgers and delivery queue use PostgreSQL in the Studio workspace. To test an independent process, run the following command from the suite root in another PowerShell window.
 
 ```powershell
-python -B -S rollout_sandboxes.py --port 48852
+python -B rollout_sandboxes.py --port 48852
 ```
 
 Start a separate Studio instance with the same loopback port in its environment.
 
 ```powershell
 $env:CALDER_SANDBOX_PORT = '48852'
-python -B -S run.py --port 48853
+python -B run.py --port 48853
 ```
 
-Open [the second Studio](http://127.0.0.1:48853/lab/?view=rollout). Business actions queue entries and commit locally. Select **Reconcile all** to send committed projections to the service. It stores them in `sandbox-books.sqlite3` and returns the written records. Studio reports the last confirmed copies. Stopping the service and reconciling produces a failed delivery. Restart the service and reconcile again. The same event keys allow safe retries after a lost confirmation.
+Open [the second Studio](http://127.0.0.1:48853/lab/?view=rollout). Business actions queue entries and commit locally. Select **Reconcile all** to send committed projections to the service. It stores them in the `sandbox_books` schema and returns the written records. Studio reports the last confirmed copies. Stopping the service and reconciling produces a failed delivery. Restart the service and reconcile again. The same event keys allow safe retries after a lost confirmation.
 
 The service binds only to `127.0.0.1`, uses a fixed synthetic ledger protocol and has no production authentication or vendor connection. The client accepts only a local port. User names, operator notes and model prompts stay in Studio. Use only the supplied synthetic records. To return to embedded mode, launch Studio from a fresh PowerShell window without that variable.
 
@@ -81,12 +81,12 @@ Choose **Investigate rollout** to open the connected case in **Builder → Workf
 
 ## Execution guarantees
 
-[The coordinator](../rollout.py) checks the trusted role, current step, allowed fields and revision before invoking a product. A single SQLite transaction stores the case, decision and delivery queue. [The action agent](../rollout_agent.py) rehearses proposals and [the adapters](../rollout_sandboxes.py) maintain the four sandbox ledgers. The workspace owns the sequence of revisions and request IDs. Retrying an identical command with its original ID returns the current state and identifies the original decision. Reusing an ID for different content fails. A stale revision requires refresh. A new simulation keeps prior decisions and continues the workspace revision sequence.
+[The coordinator](../rollout.py) checks the trusted role, current step, allowed fields and revision before invoking a product. A single PostgreSQL transaction stores the case, decision and delivery queue. [The action agent](../rollout_agent.py) rehearses proposals and [the adapters](../rollout_sandboxes.py) maintain the four sandbox ledgers. The workspace owns the sequence of revisions and request IDs. Retrying an identical command with its original ID returns the current state and identifies the original decision. Reusing an ID for different content fails. A stale revision requires refresh. A new simulation keeps prior decisions and continues the workspace revision sequence.
 
-These records support local inspection. Database administrators can change the underlying SQLite files. Customer signatures, delivery proofs and supplier receipts are simulated records without external verification.
+These records support local inspection. Database administrators can change the underlying PostgreSQL records. Customer signatures, delivery proofs and supplier receipts are simulated records without external verification.
 
 Run the [connected workflow tests](../test_rollout.py) from the full suite directory.
 
 ```powershell
-python -B -S -m unittest test_rollout
+python -B -m unittest test_rollout
 ```

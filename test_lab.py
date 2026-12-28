@@ -6,11 +6,11 @@ from http.server import ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from threading import Thread
 import unittest
 from unittest.mock import patch
 
+from calder.testing import server_workspace, workspace
 from calder.lab import Workbench
 
 # The standalone framework distribution can run the Atlas tests without the apps.
@@ -21,9 +21,8 @@ if WITH_APPS:
 
 class AtlasWorkbenchTests(unittest.TestCase):
     def setUp(self):
-        directory = self.enterContext(TemporaryDirectory())
         self.enterContext(patch.dict(os.environ, {"CALDER_MODEL": ""}))
-        self.database = Path(directory) / "atlas.sqlite3"
+        self.database = self.enterContext(workspace())
         self.bench = Workbench(self.database)
 
     def call(self, action, **data):
@@ -150,8 +149,8 @@ class LabHTTPTests(unittest.TestCase):
     def setUpClass(cls):
         if not run.PRODUCTS:
             raise unittest.SkipTest("No product installed")
-        directory = cls.enterClassContext(TemporaryDirectory())
-        cls.enterClassContext(patch.object(run, "DB", Path(directory) / "lab.sqlite3"))
+        database = cls.enterClassContext(server_workspace())
+        cls.enterClassContext(patch.object(run, "DB", database))
         cls.enterClassContext(patch.dict(os.environ, {"CALDER_MODEL": ""}))
         server = cls.enterClassContext(ThreadingHTTPServer(("127.0.0.1", 0), run.Workspace))
         if server.server_port == 48850:

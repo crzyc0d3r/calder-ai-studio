@@ -7,12 +7,12 @@ import json
 import os
 from pathlib import Path
 import secrets
-import sqlite3
 from threading import Event
 import time
 import unittest
 from unittest.mock import patch
 
+from calder import storage
 from calder import cluster, mcp, worker, operations as ops
 from calder.__main__ import Handler
 from calder.lab import Workbench
@@ -52,6 +52,7 @@ class GatewayTests(LabTest):
         query(403,{})
         os.environ["CALDER_PROXY_TOKEN"]=token
         self.assertEqual(query(200,{},"/healthz"),{"ready":True})
+        self.assertTrue(cluster._send(f"http://127.0.0.1:{server.server_port}", "healthz")["ready"])
         headers={"Content-Type":"application/json","X-Calder-User":"alex","X-Calder-Org":"agency",
                  "Origin":origin,"X-Calder-Proxy-Token":token}
         for key in ("X-Calder-Proxy-Token","X-Calder-Org","X-Calder-User","Origin"):
@@ -301,12 +302,14 @@ class BrokerTests(LabTest):
         self.assertGreater(result["jobs_per_second"],0)
 
     def test_retention_includes_terminal_team_runs_and_activity(self):
-        with closing(sqlite3.connect(self.db)) as conn,conn:
-            conn.execute("CREATE TABLE calder_team_runs(owner,project,created,status)")
-            conn.execute("CREATE TABLE calder_activity(owner,project,created)")
-            conn.executemany("INSERT INTO calder_team_runs VALUES (?, 'atlas', '2000-01-01', ?)",
-                             [(self.owner,"finished"),(self.owner,"waiting"),("elsewhere","limited")])
-            conn.execute("INSERT INTO calder_activity VALUES (?, 'atlas', '2000-01-01')",(self.owner,))
+        with storage.connect(self.db) as conn, conn.cursor() as cur:
+            cur.executemany(
+                """INSERT INTO calder_team_runs(owner, project, id, created, status)
+                   VALUES (%s, 'atlas', %s, '2000-01-01', %s)""",
+                [(self.owner, "one", "finished"), (self.owner, "two", "waiting"),
+                 ("elsewhere", "three", "limited")])
+            cur.execute("""INSERT INTO calder_activity(owner, project, id, created)
+                           VALUES (%s, 'atlas', 'event', '2000-01-01')""", (self.owner,))
         counts=self.op("retention",days=1)["counts"]
         self.assertEqual(counts["calder_activity"],1)
         self.assertEqual(counts["calder_team_runs"],1)

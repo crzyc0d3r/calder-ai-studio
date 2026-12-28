@@ -1,13 +1,13 @@
 """Contracts for actual chain calls, streaming events and saved agent snapshots."""
-from contextlib import closing
 from copy import deepcopy
 import json
 import os
-import sqlite3
 import threading
 import unittest
 from unittest.mock import patch
 
+from calder import storage
+from calder.testing import workspace
 from chain import Parallel, Route, Tool
 from research import investigate
 import studio
@@ -129,8 +129,7 @@ class EvidenceTests(unittest.TestCase):
     def test_saved_calls_join_both_branches_and_preserve_the_agent_snapshot_on_fork(self):
         events = []
         body = dict(question="Harbor Depot stock", config={"limit": 1, "note": "Harbor freight"})
-        with closing(sqlite3.connect(":memory:")) as db:
-            studio.ensure_journal(db)
+        with workspace() as database, storage.connect(database) as db:
             run = studio.execute(db, "owner", "bidforge", self.case, body, "Studio", on_event=events.append)
             saved = studio.load(db, "owner", "bidforge", run["id"])["run"]
             self.assertEqual(saved, run)
@@ -167,8 +166,7 @@ class EvidenceTests(unittest.TestCase):
 
     def test_streamed_parser_failure_does_not_save_a_failed_run(self):
         events = []
-        with closing(sqlite3.connect(":memory:")) as db:
-            studio.ensure_journal(db)
+        with workspace() as database, storage.connect(database) as db:
             body = dict(config={"template": "{facts} {evidence} [2]", "limit": 1, "passages": 2})
             with self.assertRaisesRegex(ValueError, "source does not exist"):
                 studio.execute(db, "owner", "atlas", self.case, body, "Studio", on_event=events.append)
@@ -269,8 +267,7 @@ class EvidenceTests(unittest.TestCase):
     def test_invalid_structured_claims_never_reach_the_journal(self, chat):
         # A second passage is ranked but only the first was shown to the model.
         config = dict(model=True, passages=1, limit=2)
-        with closing(sqlite3.connect(":memory:")) as db:
-            studio.ensure_journal(db)
+        with workspace() as database, storage.connect(database) as db:
             for content in ("plain text [1]", "{}", '{"claims":[]}',
                             '{"claims":[{"text":"Stock","citations":[2]}]}',
                             '{"claims":[{"text":"Stock","citations":[]}]}',

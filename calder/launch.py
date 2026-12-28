@@ -1,6 +1,5 @@
 """Launch a saved, project-scoped definition against current business records."""
-from contextlib import closing
-import sqlite3
+from . import storage
 
 from . import designer, operations, providers, target_eval, teams, telemetry, usage
 
@@ -161,10 +160,12 @@ def _team(db, owner, project, key, row, brief, trace):
         status = "failed"
     rows = []
     if state["calls"]:
-        rows = [dict(r) for r in db.execute(
+        usage_rows = db.execute(
             """SELECT ordinal,role,profile,model,prompt,completion,total,cost_usd,status,ms
-               FROM calder_usage WHERE owner=? AND project=? AND engine='team' AND run=?
-               ORDER BY ordinal""", (owner, project, key))]
+               FROM calder_usage WHERE owner=%s AND project=%s AND engine='team' AND run=%s
+               ORDER BY ordinal""", (owner, project, key))
+        columns = [field.name for field in usage_rows.description]
+        rows = [dict(zip(columns, r)) for r in usage_rows]
     info = dict(id=key, kind=origin.get("kind", "flow"), target=origin.get("target", ""),
                 name=state["root"]["name"], source=state["source"], question=state["question"],
                 status=status, created=created, usage=usage.report(rows), ms=sum(s["ms"] for s in history))
@@ -182,7 +183,7 @@ def _team(db, owner, project, key, row, brief, trace):
 
 def _read(db, owner, project, key, brief=False, trace=False):
     row = db.execute("""SELECT created,status,payload FROM calder_team_runs
-                        WHERE owner=? AND project=? AND id=?""", (owner, project, key)).fetchone()
+                        WHERE owner=%s AND project=%s AND id=%s""", (owner, project, key)).fetchone()
     if row:
         return _team(db, owner, project, key, row, brief, trace)
     run = designer.read(db, owner, project, key)["run"]
@@ -196,17 +197,14 @@ def handle(lab, owner, body):
         raise ValueError("Select an available project.")
     operations.guard(owner, dict(action="read", project=project))
     action = body.get("action")
-    with closing(sqlite3.connect(lab.database, timeout=6)) as db, db, operations.bind(owner):
-        db.row_factory = sqlite3.Row
+    with storage.connect(lab.database, owner=owner) as db, operations.bind(owner):
         if action == "index":
             return dict(targets=target_eval.targets(db, owner, project), profile_revision=providers.revision())
-        teams.setup(db)
-        designer.setup(db)
         if action == "history":
-            keys = db.execute("""SELECT id,created FROM calder_team_runs WHERE owner=? AND project=?
-                                 UNION ALL SELECT id,created FROM designer_runs WHERE owner=? AND project=?
+            keys = db.execute("""SELECT id,created FROM calder_team_runs WHERE owner=%s AND project=%s
+                                 UNION ALL SELECT id,created FROM designer_runs WHERE owner=%s AND project=%s
                                  ORDER BY created DESC LIMIT 50""", (owner, project, owner, project)).fetchall()
-            return dict(runs=[_read(db, owner, project, r["id"], brief=True) for r in keys])
+            return dict(runs=[_read(db, owner, project, r[0], brief=True) for r in keys])
         if action in ("status", "trace"):
             info = _read(db, owner, project, teams.text(body.get("id"), 24), trace=action == "trace")
             if body.get("target") and info["target"] != body["target"]:

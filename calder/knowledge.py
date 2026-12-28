@@ -1,7 +1,8 @@
 """Corpus-derived entities, evidence links and bounded graph retrieval.
 
 Only supplied documents are indexed. Mentions retain exact character offsets.
-No network requests, persistent storage or trained models.
+Studio traverses the authorized snapshot in PostgreSQL. Standalone SDK calls
+and disconnected workers evaluate the same edge weights in process.
 """
 from __future__ import annotations
 
@@ -388,19 +389,7 @@ class KnowledgeGraph:
             frontier={key:(.9/(1+.09*i),[key]) for i,key in enumerate(seeds)}
         else:
             frontier={key:(v["relevance"],[key]) for key,v in direct.items() if v["relevance"]}
-        best=dict(frontier)
-        for _ in range(hops):
-            future={}
-            for origin,(weight,path) in frontier.items():
-                for target,(strength,_) in self._neighbors.get(origin,{}).items():
-                    if target in path:
-                        continue
-                    candidate=weight*(.42+.38*strength/(strength+2))
-                    if candidate>best.get(target,(0,))[0]:
-                        best[target]=future[target]=(candidate,path+[target])
-            frontier=future
-            if not frontier:
-                break
+        best = self._walk(frontier, hops)
 
         hits=[]
         for key,(strength,path) in best.items():
@@ -422,3 +411,73 @@ class KnowledgeGraph:
             hits.append(dict(**self._docs[key],**info,score=round(score,2),path=path,steps=steps,
                              expanded_terms=list(dict.fromkeys(expanded)),explanation=explanation))
         return deepcopy(sorted(hits,key=lambda h:-h["score"])[:limit])
+
+    def _walk(self, frontier, hops):
+        if not hops or not frontier or not self._bridges:
+            return frontier
+        from . import operations, storage
+        db = storage.current()
+        if db is not None:
+            return self._walk_sql(db, frontier, hops)
+        owner = operations.current_owner()
+        if getattr(owner, "database", None):
+            with storage.connect(owner.database, owner=owner) as db:
+                return self._walk_sql(db, frontier, hops)
+
+        # An unbound SDK call or remote worker has no workspace credentials.
+        best=dict(frontier)
+        for _ in range(hops):
+            future={}
+            for origin,(weight,path) in frontier.items():
+                for target,(strength,_) in self._neighbors.get(origin,{}).items():
+                    if target in path:
+                        continue
+                    candidate=weight*(.42+.38*strength/(strength+2))
+                    if candidate>best.get(target,(0,))[0]:
+                        best[target]=future[target]=(candidate,path+[target])
+            frontier=future
+            if not frontier:
+                break
+
+        return best
+
+    def _walk_sql(self, db, frontier, hops):
+        """Walk this frozen graph without mixing in newer or unauthorized links.
+
+        Relation evidence stays with its snapshot. Only IDs and weights travel to
+        PostgreSQL. Keep one strongest path per node at each depth, then choose
+        the best of those paths across depths. Cycles cannot improve a path
+        because every edge attenuates its score. Preserve first discovery
+        order for tied scores even if a later path improves the weight.
+        """
+        from psycopg.rows import tuple_row
+
+        edges = [(a, b, .42+.38*value/(value+2))
+                 for a, neighbors in self._neighbors.items()
+                 for b, (value, _) in neighbors.items()]
+        sources, targets, weights = map(list, zip(*edges))
+        with db.cursor(row_factory=tuple_row) as cursor:
+            cursor.execute("""
+                WITH RECURSIVE links AS (
+                    SELECT * FROM unnest(%s::text[], %s::text[], %s::float8[])
+                    WITH ORDINALITY AS e(src, dst, factor, ord)
+                ), walk(node, score, path, ord) AS (
+                    SELECT anchor, weight, ARRAY[anchor], ARRAY[position]
+                    FROM unnest(%s::text[], %s::float8[])
+                    WITH ORDINALITY AS seeds(anchor, weight, position)
+                    UNION ALL
+                    (SELECT DISTINCT ON (e.dst)
+                        e.dst, w.score*e.factor, w.path||e.dst,
+                        first_value(w.ord||e.ord) OVER (PARTITION BY e.dst ORDER BY w.ord,e.ord)
+                    FROM walk w JOIN links e ON e.src=w.node
+                    WHERE cardinality(w.path)<=%s AND NOT e.dst=ANY(w.path)
+                    ORDER BY e.dst, w.score*e.factor DESC, w.ord, e.ord)
+                ), best AS (
+                    SELECT DISTINCT ON (node) node, score, path,
+                        first_value(ord) OVER (PARTITION BY node ORDER BY cardinality(path),ord) AS seen
+                    FROM walk ORDER BY node, score DESC, cardinality(path), ord
+                )
+                SELECT node, score, path FROM best ORDER BY cardinality(seen), seen
+            """, (sources, targets, weights, list(frontier),
+                  [v[0] for v in frontier.values()], hops))
+            return {key:(score,path) for key,score,path in cursor}

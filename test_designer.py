@@ -1,16 +1,14 @@
-"""Designer integration tests against the standalone Atlas case. No external services."""
-from contextlib import closing
+"""Designer integration tests against the standalone Atlas case. Model calls are local fixtures."""
 from copy import deepcopy
 from datetime import datetime, timezone
 from io import BytesIO
 import json
 import os
-from pathlib import Path
-import sqlite3
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+from calder import storage
+from calder.testing import workspace
 from calder import designer, operations, providers, supervisor
 from calder.lab import DEMO, Workbench, sample
 from calder.memory import Memory
@@ -39,8 +37,7 @@ class Completion(BytesIO):
 
 class DesignerFixture(unittest.TestCase):
     def setUp(self):
-        directory = self.enterContext(TemporaryDirectory())
-        self.lab = Workbench(Path(directory) / "case.sqlite3", {"atlas": DEMO, "second": DEMO})
+        self.lab = Workbench(self.enterContext(workspace()), {"atlas": DEMO, "second": DEMO})
         self.enterContext(patch.dict(os.environ, CALDER_MODEL="", CALDER_OLLAMA_MODEL="",
                                      CALDER_EMBED_MODEL="", CALDER_PROVIDERS_JSON="[]"))
         self.events = []
@@ -54,7 +51,7 @@ class DesignerFixture(unittest.TestCase):
         return self.call("execute", spec={} if spec is None else spec, question=question, **kwargs)
 
     def note(self, text, kind="semantic", source="DEPOT", key=None, owner="default"):
-        with closing(sqlite3.connect(self.lab.database)) as db, db:
+        with storage.connect(self.lab.database) as db:
             return Memory(db, owner, "atlas").remember(kind, text, source=source, key=key)
 
 
@@ -302,7 +299,7 @@ class DesignerMemoryTests(DesignerFixture):
         before = self.call("memory", seq=as_of)
         self.assertCountEqual([n["id"] for n in before["active"]], ids)
         self.assertTrue(before["conflicts"])
-        with closing(sqlite3.connect(self.lab.database)) as db, db:
+        with storage.connect(self.lab.database) as db:
             self.assertTrue(Memory(db, "default", "atlas").forget(corrected["id"]))
         latest = self.call("memory")
         self.assertNotIn(b["key"], [n["key"] for n in latest["active"]])
