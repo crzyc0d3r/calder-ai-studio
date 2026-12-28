@@ -1,0 +1,31 @@
+{
+  "nodes": [
+    {
+      "name": "Assess",
+      "exits": [
+        "Review",
+        "Finish"
+      ],
+      "wait": false
+    },
+    {
+      "name": "Review",
+      "exits": [
+        "Finish"
+      ],
+      "wait": true
+    },
+    {
+      "name": "Finish",
+      "exits": [],
+      "wait": false
+    }
+  ],
+  "cursor": "Review",
+  "trace": [
+    {
+      "node": "Assess",
+      "next": "Review"
+    }
+  ]
+}

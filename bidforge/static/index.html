@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>BidForge | Meridian Hotels</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="editor.css">
+  <link rel="stylesheet" href="strategy.css">
+  <script defer src="strategy.js"></script>
+  <script defer src="editor.js"></script>
+  <link rel="stylesheet" href="actions.css">
+  <script defer src="agent.js"></script>
+</head>
+<body>
+<header class="bar">
+  <a href="../" class="brand" aria-label="BidForge, back to the portfolio">
+    <svg viewBox="0 0 44 42" width="42" aria-hidden="true">
+      <path fill="#f8bcd8" d="M2 9l18 9v22L2 31z"/>
+      <path fill="#dbb9fd" d="M10 1l18 9v23l-6-3V16l-12-6z"/>
+      <path fill="#fff" d="M22 40l20-11V7L22 18z"/>
+      <path fill="#37133e" d="M26 21l12-7v3l-12 7zm0 6l8-4v3l-8 4z"/>
+    </svg> BidForge
+  </a>
+  <div class="crumb">Meridian Hotels <span>/</span> RFP 24-07</div>
+  <div id="appActions" class="bidforge" role="group" aria-label="Project actions">
+    <button id="moreActions" data-symbol="more" aria-expanded="false" aria-controls="appUtilities" aria-label="More actions" title="More actions"><span>More</span></button>
+    <div id="appUtilities" inert>
+      <button id="export" data-symbol="export">Export</button>
+      <button id="log" data-symbol="activity">Activity</button>
+      <button id="reset" data-symbol="reset">Reset demo</button>
+    </div>
+    <button data-agent data-symbol="ask" aria-label="Ask agent" aria-haspopup="dialog" title="Ask agent"><span>Ask agent</span></button>
+  </div>
+</header>
+<div id="sections" inert>
+  <button data-section="proposal" aria-pressed="true">Proposal</button>
+  <button data-section="strategy" aria-pressed="false">Bid decision</button>
+  <button data-section="terms" aria-pressed="false">Amendments</button>
+  <div id="deadline"></div>
+  <button id="decisionChip" data-section="strategy" aria-label="Open bid score"></button>
+</div>
+<section id="business" hidden aria-label="Commercial review"></section>
+<div id="desk">
+  <nav aria-label="Requirements">
+    <div class="navtitle"><h2>Requirements</h2><span id="progress"></span></div>
+    <div id="meter" aria-hidden="true"></div>
+    <div id="outline"></div>
+    <button id="upload"><svg viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg>Add RFP addendum</button>
+  </nav>
+  <main>
+    <div class="pager">
+      <button id="prev" aria-label="Previous requirement"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <button id="next" aria-label="Next requirement"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+      <span id="page"></span><span id="status"></span>
+    </div>
+    <article id="paper"><p>Opening proposal…</p></article>
+  </main>
+  <aside aria-label="Supporting evidence" id="evidence"></aside>
+</div>
+<div id="message" role="status" hidden></div>
+<dialog id="modal" aria-labelledby="dialogtitle">
+  <button class="close" aria-label="Close dialog">×</button>
+  <h2 id="dialogtitle"></h2><div id="bodytext"></div>
+</dialog>
+</body>
+</html>

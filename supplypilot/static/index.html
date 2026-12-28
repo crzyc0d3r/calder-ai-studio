@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#10273b">
+  <title>SupplyPilot · Bay Area dispatch</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="dispatch.css">
+  <script defer src="dispatch.js"></script>
+  <link rel="stylesheet" href="actions.css">
+  <script defer src="agent.js"></script>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" width="0" height="0" style="position:absolute">
+    <symbol id="warehouse" viewBox="0 0 24 24"><path d="M2 21V8l10-5 10 5v13h-4V11H6v10ZM6 15h12M6 19h12"/></symbol>
+    <symbol id="back" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></symbol>
+  </svg>
+  <header>
+    <a href="../" aria-label="Back to portfolio" title="Back to portfolio"><svg class="icon"><use href="#back"/></svg></a>
+    <strong class="brand">
+      <svg width="35" height="35" viewBox="0 0 38 38" aria-hidden="true"><path fill="#65ecdb" d="m1 15 35-13-13 34-5-14 11-13-14 10z"/><path d="M2 28 11 24M9 35l5-8" fill="none" stroke="#65ecdb" stroke-width="3" stroke-linecap="round"/></svg>
+      SupplyPilot
+    </strong>
+    <span class="workflow">Dispatch desk</span>
+    <div id="appActions" class="supplypilot" role="group" aria-label="Project actions">
+      <button id="moreActions" data-symbol="more" aria-expanded="false" aria-controls="appUtilities" aria-label="More actions" title="More actions"><span>More</span></button>
+      <div id="appUtilities">
+        <button id="activity" data-symbol="activity">Activity</button>
+        <button id="startOver" data-symbol="reset">Reset demo</button>
+      </div>
+      <button data-agent data-symbol="ask" aria-label="Ask agent" aria-haspopup="dialog" title="Ask agent"><span>Ask agent</span></button>
+    </div>
+  </header>
+  <main>
+    <div class="navigation">
+    <section class="map" aria-label="Transfer map">
+      <div class="maphead"><b>San Francisco Bay</b><span>Illustrated routes · Pacific time</span></div>
+      <svg class="chart" viewBox="0 0 800 680" role="img" aria-labelledby="routeTitle routeDesc" xmlns="http://www.w3.org/2000/svg">
+        <title id="routeTitle">Bay Area transfer</title>
+        <desc id="routeDesc">A transfer from San Jose to San Francisco and Oakland.</desc>
+        <defs>
+          <linearGradient id="water" x2=".4" y2="1"><stop stop-color="#0c243c"/><stop offset="1" stop-color="#091c30"/></linearGradient>
+          <pattern id="street" width="30" height="27" patternUnits="userSpaceOnUse" patternTransform="rotate(18)">
+            <path d="M0 0H30V27H0ZM15 0v27M0 9H30M0 18H30" fill="none" stroke="#87b8c7" stroke-opacity=".22" stroke-width=".8"/>
+          </pattern>
+          <pattern id="soundings" width="80" height="80" patternUnits="userSpaceOnUse"><path d="M40 36v8m-4-4h8" stroke="#43809a" opacity=".25"/></pattern>
+          <path id="land" d="M-540-500H1600V1250H-130L200 800 240 740 300 708 359 680 373 643 341 611 311 600 280 560 260 534 264 504 243 480 242 451 222 414 218 370 205 365 220 344 216 321 201 290 198 262 187 230 183 192 178 180 204 183 217 169 242 168 258 186 252 219 267 231 254 262 262 282 283 293 285 313 302 303 296 329 319 344 332 374 357 380 365 402 398 417 398 432 419 429 428 458 463 454 472 476 504 479 518 500 536 492 536 480 525 464 533 443 507 439 486 423 494 407 472 386 464 367 441 358 447 344 426 318 409 306 418 288 411 270 388 250 376 223 345 211 352 203 376 208 366 195 347 188 358 179 340 161 338 130 319 124 300 110 304 94 278 63 282 41 310 27 348 17 369-2 397-13 428-1 448-20 411-27 391-39 337-27 316-39 290-28 288-64 250-61 236-40 210-46 209-20 224 3 209 36 212 56 231 73 216 89 225 101 207 111 219 124 201 140 173 143 155 119 130 115 102 87 84 67 59 70 48 55 29 59 14 20-20 2-56-10-77 3-96-16-73-80-112-190Z"/>
+          <clipPath id="coast"><use href="#land"/></clipPath>
+          <path id="ridge" d="M290-150Q420-20 420 55C440 142 490 160 501 182S502 234 545 259 562 316 620 363 670 505 774 529 888 655 922 711"/>
+          <g id="terraces" fill="none" stroke="#4f7a86" stroke-width="1">
+            <use href="#ridge"/><use href="#ridge" x="11" y="-6"/><use href="#ridge" x="20" y="-13"/><use href="#ridge" x="25" y="-19"/>
+            <use href="#ridge" x="36" y="-27"/><use href="#ridge" x="50" y="-36"/><use href="#ridge" x="58" y="-44"/>
+          </g>
+          <path id="route-west" d="M558 563Q547 551 522 548L499 532 448 514 426 497 398 457 366 423 323 383 306 354 283 331 262 316 243 268 242 247 234 218 246 198"/>
+          <path id="route-east" d="M558 563L562 531 547 511 554 485 529 456 524 435 508 425 494 388 472 358 455 326 447 304 421 275 397 251 386 228 376 220 383 195 372 178"/>
+          <path id="route-bridge" d="M246 198L267 193 295 173 338 169 354 188 372 178"/>
+          <path id="route-west-alt" d="M558 563L511 576 460 567 407 540 386 504 321 431 270 380 252 347 240 315 237 288 219 253 202 204 246 198"/>
+          <path id="route-east-alt" d="M558 563L596 535 563 459 514 380 475 299 419 221 383 174 372 178"/>
+          <path id="route-bridge-alt" d="M246 198L234 218 243 268 262 316 283 331 306 354 323 383 365 358 410 356 455 326 447 304 421 275 397 251 386 228 376 220 383 195 372 178"/>
+          <g id="stop"><circle r="21" opacity=".18" fill="currentColor"/><circle r="11" fill="#0a1c2d" stroke="currentColor" stroke-width="3"/><circle r="5" fill="currentColor"/></g>
+        </defs>
+        <rect x="-600" y="-500" width="2200" height="1750" fill="url(#water)"/>
+        <rect x="-600" y="-500" width="2200" height="1750" fill="url(#soundings)"/>
+        <use href="#land" fill="#223d50" stroke="#194259" stroke-width="13"/>
+        <g clip-path="url(#coast)">
+          <path fill="#284856" d="M-100-300H1400V1200H490L486 714 413 638 314 539 274 439 183 331 112 51 229 66 278 20 369 73 454 210 520 295 564 416 630 492 590 138 607 41 511-61Z"/>
+          <g opacity=".43">
+            <use href="#terraces"/><use href="#terraces" x="70" y="-28"/><use href="#terraces" x="150" y="-64"/>
+            <use href="#terraces" x="260" y="-120"/><use href="#terraces" x="310" y="-190"/>
+            <use href="#terraces" x="-267" y="269"/><use href="#terraces" x="-340" y="331"/>
+            <use href="#terraces" x="-322" y="-212"/>
+          </g>
+          <path fill="url(#street)" d="M130 156 222 151 275 179 286 266 324 336 377 402 401 441 467 472 536 501 499 414 393 280 249 115 287-20 366 121 393 135 450 245 496 324 556 391 597 490 634 539 659 632 584 639 485 579 456 545 384 512 341 438 276 357 235 310 176 260Z"/>
+          <g stroke="#537587" fill="none" stroke-width="1.8" opacity=".65">
+            <path d="M220 154L202 204 219 253 237 288 240 315 252 347 270 380 321 431 386 504 407 540 460 567 511 576 566 569 619 619 644 676 709 718"/>
+            <path d="M213 204L245 228M183 230L267 211M196 256L253 241M194 164L210 232M249 350L291 334M366 423L338 464M454 563L482 508M396 454L360 476 300 568M420 491L400 542M520 545L510 620M480 565L467 655M584 552L508 575 477 626"/>
+            <path d="M322 52L351 128 365 156 372 178 406 181 468 165 502 181 504 225 513 265 539 301 542 376 602 437 621 494 637 537"/>
+            <path d="M442-100L546 51 526 82 461 101 423 134 407 181 466 258 528 283 577 340 720 339 743 307 833 276 978 282"/>
+            <path d="M362 169L383 174 419 221 475 299 514 380 563 459 596 535 568 568 605 602 624 690 742 810M574 348L514 380M404 231L431 244 461 232M541 306L477 322M571 356L492 391"/>
+            <path d="M170 128L191 156 167 90 149 60 137 19 171-60M109 92L149 60 178 53 163-20"/>
+            <path d="M323 383L207 362 258 519 333 635 388 657 416 709M558 563L532 666 471 718 480 795"/>
+          </g>
+        </g>
+        <use href="#land" fill="none" stroke="#5b8192" stroke-width="1.3"/>
+        <g stroke="#68899a" fill="none" stroke-width="2.5" opacity=".75">
+          <path d="M197 182 182 132M197 51 253 61 320 95M323 383 365 358 410 356 455 326M398 457 431 415 486 391"/>
+          <use href="#route-west"/><use href="#route-east"/><use href="#route-bridge"/>
+        </g>
+        <g fill="#264255" stroke="#5b8192" stroke-width="1">
+          <path d="M283 158 301 152 307 169 297 176 288 171ZM251 109 268 108 273 120 258 122ZM340 204 376 225 372 235 339 222Z"/>
+        </g>
+        <g class="maptype">
+          <text transform="translate(28 486) rotate(-61)" class="watername">Pacific Ocean</text>
+          <text transform="translate(295 241) rotate(51)" class="bayname">San Francisco Bay</text>
+          <text x="356" y="96">Berkeley</text><text x="97" y="108">Sausalito</text>
+          <text x="567" y="163">Walnut Creek</text><text x="642" y="315">Livermore</text>
+          <text x="145" y="292">Daly City</text><text x="150" y="403">San Mateo</text>
+          <text x="310" y="522">Palo Alto</text><text x="482" y="311">Hayward</text>
+          <text x="549" y="402">Fremont</text><text x="377" y="603">Sunnyvale</text>
+        </g>
+        <g class="roadsigns" text-anchor="middle">
+          <g transform="translate(261 391)"><rect x="-18" y="-11" width="36" height="22" rx="6"/><text y="5">280</text></g>
+          <g transform="translate(602 340)"><rect x="-18" y="-11" width="36" height="22" rx="6"/><text y="5">580</text></g>
+          <g transform="translate(512 249)"><rect x="-18" y="-11" width="36" height="22" rx="6"/><text y="5">680</text></g>
+        </g>
+        <g id="traces"></g>
+        <g id="h11" transform="translate(246 198)">
+          <use href="#stop"/>
+          <g transform="translate(-202 -42)" class="tag"><rect width="175" height="68" rx="9"/><text x="13" y="26">San Francisco</text><text x="13" y="53" id="t11"></text></g>
+        </g>
+        <g id="h12" transform="translate(372 178)">
+          <use href="#stop"/>
+          <g transform="translate(27 -42)" class="tag"><rect width="151" height="68" rx="9"/><text x="13" y="26">Oakland</text><text x="13" y="53" id="t12"></text></g>
+        </g>
+        <g transform="translate(558 563)" color="#6ce6dc">
+          <circle r="29" fill="currentColor" opacity=".14"/>
+          <circle r="19" fill="#0b2032" stroke="currentColor" stroke-width="2"/>
+          <use href="#warehouse" class="icon" width="24" height="24" x="-12" y="-12"/>
+          <g transform="translate(32 -39)" class="tag"><rect width="173" height="68" rx="9"/><text x="13" y="26">San Jose</text><text x="13" y="53" id="depot"></text></g>
+        </g>
+      </svg>
+      <div class="compass" aria-hidden="true"><span>N</span><svg width="28" height="31" viewBox="0 0 28 31"><path d="M14 1 2 30 14 23Z" fill="#fff"/><path d="M14 1 26 30 14 23Z" fill="#6e99ad"/></svg></div>
+      <div class="mapfoot"><span class="key" id="mapkey"></span><span>Demo data</span></div>
+    </section>
+    <section id="trafficDesk" aria-label="Route conditions"></section>
+    </div>
+    <section class="planner" aria-label="Order and transfer">
+      <div class="order"><span>Calder Coffee</span><span id="reference">Order MO-247</span></div>
+      <h1>Meridian Hotels</h1>
+      <div class="subtitle">12 espresso machines due by <b>12:00 PT</b></div>
+      <div id="content" aria-live="polite">Checking routes…</div>
+      <div role="alert" id="error"></div>
+    </section>
+  </main>
+  <dialog id="log"><form method="dialog"><button aria-label="Close activity">×</button></form><h2>Dispatch activity</h2><ol id="events"></ol></dialog>
+  <dialog id="confirm"><h2>Reset this dispatch?</h2><p>Start again with two available machines. The activity log keeps previous entries.</p>
+    <form method="dialog"><button>Cancel</button><button value="yes">Reset demo</button></form>
+  </dialog>
+</body>
+</html>

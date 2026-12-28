@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="924" viewBox="0 0 960 924" role="img" aria-labelledby="title desc">
+<title id="title">How Calder AI assembles and reviews an answer</title>
+<desc id="desc">The coordinator assigns specialists. Project memories can guide local search. Ranked documents can seed a graph traversal of up to three hops. Without qualifying passages, the team withholds the answer. Otherwise the writer cites evidence and the reviewer checks each claim. A failed draft gets one repair using source excerpts. A second failure withholds the answer. The caller can pause between actions and resume the saved state.</desc>
+<defs>
+  <marker id="mint" viewBox="0 0 10 10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12"><path d="M0 0 10 5 0 10z" fill="#54e2cb"/></marker>
+  <marker id="blue" viewBox="0 0 10 10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12"><path d="M0 0 10 5 0 10z" fill="#90b5ff"/></marker>
+  <marker id="amber" viewBox="0 0 10 10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12"><path d="M0 0 10 5 0 10z" fill="#ffae78"/></marker>
+  <marker id="ice" viewBox="0 0 10 10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12"><path d="M0 0 10 5 0 10z" fill="#c3d3e5"/></marker>
+</defs>
+<rect x="1" y="1" width="958" height="922" rx="24" fill="#101b2a" stroke="#324456" stroke-width="2"/>
+<g fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M422 78v7q0 18-18 18H254q-18 0-18 18v10" stroke="#54e2cb" marker-end="url(#mint)"/>
+  <path d="M538 78v7q0 18 18 18h150q18 0 18 18v10" stroke="#90b5ff" marker-end="url(#blue)"/>
+  <path d="M402 251H555" stroke="#54e2cb" marker-end="url(#mint)"/>
+  <path d="M724 282v33" stroke="#90b5ff" marker-end="url(#blue)"/>
+  <path d="M548 367H418" stroke="#54e2cb" marker-end="url(#mint)"/>
+  <path d="M236 405v20q0 18 18 18h220" stroke="#54e2cb"/>
+  <path d="M724 405v20q0 18-18 18H486" stroke="#90b5ff"/>
+  <path d="M480 443v36M480 558v39" stroke="#c3d3e5" marker-end="url(#ice)"/>
+  <circle cx="480" cy="443" r="6" fill="#c3d3e5"/>
+  <path d="M304 625h-66" stroke="#ffae78" stroke-dasharray="7 7" marker-end="url(#amber)"/>
+  <path d="M233 662h66" stroke="#ffae78" marker-end="url(#amber)"/>
+  <path d="M426 685v8q0 20-20 20H254q-18 0-18 18v23" stroke="#54e2cb" marker-end="url(#mint)"/>
+  <path d="M534 685v8q0 20 20 20h152q18 0 18 18v23" stroke="#ffae78" marker-end="url(#amber)"/>
+  <path d="M724 422q0 21 21 21h166q18 0 18 18v309q0 18-18 18h-25" stroke="#ffae78" stroke-dasharray="7 8" marker-end="url(#amber)"/>
+</g>
+<g font-family="Segoe UI,Arial,sans-serif" font-size="21" text-anchor="middle" fill="#c3d3e5">
+  <rect x="277" y="21" width="406" height="58" rx="29" fill="#dae8f9"/>
+  <g fill="none" stroke="#167e70" stroke-width="2.6" stroke-linecap="round">
+    <path d="M322 50h9q6 0 6-6v-2q0-5 5-5h9m-24 13h24m-20 0q6 0 6 6v2q0 5 5 5h9"/>
+    <g fill="#167e70"><circle cx="320" cy="50" r="4"/><circle cx="353" cy="37" r="2"/><circle cx="353" cy="50" r="2"/><circle cx="353" cy="63" r="2"/></g>
+  </g>
+  <text x="507" y="58" fill="#13243a" font-size="24" font-weight="700">Calder AI plans the run</text>
+
+  <text x="236" y="161" fill="#54e2cb" font-size="28" font-weight="700">Project memory</text>
+  <text x="236" y="190">Recall up to five relevant notes</text>
+  <text x="724" y="161" fill="#90b5ff" font-size="28" font-weight="700">Local retrieval</text>
+  <text x="724" y="190">Search by terms, vectors or both</text>
+
+  <g stroke="#54e2cb" stroke-width="2" stroke-linecap="round" fill="#163e3c">
+    <path d="M110 250h251" stroke="#31716b"/>
+    <circle cx="110" cy="250" r="6"/><circle cx="361" cy="250" r="6"/>
+    <g transform="translate(132 216)">
+      <rect width="60" height="68" rx="8"/>
+      <path d="M11 21H49M18 8v9m24-9v9M16 34h5m7 0h5m7 0h5M16 44h5m7 0h5m7 0h5M16 54h5m7 0h5"/>
+      <rect x="39" y="40" width="7" height="7" rx="2" fill="#54e2cb"/>
+    </g>
+    <g transform="translate(206 216)">
+      <rect width="60" height="68" rx="8"/>
+      <path d="M12 16h35M12 27h30M12 38h19M12 49h22" stroke-width="4"/>
+      <path d="M38 37h12v20l-6-6-6 6z" fill="#54e2cb"/>
+    </g>
+    <g transform="translate(280 216)">
+      <rect width="60" height="68" rx="8"/>
+      <path d="M11 16l4 4 7-8m-11 21 4 4 7-8m-11 21 4 4 7-8M29 17h19M29 34h19M29 51h15" stroke-width="3"/>
+    </g>
+  </g>
+  <text x="478" y="236" font-weight="600" fill="#54e2cb" font-size="19">Guide search</text>
+  <g fill="none" stroke-linecap="round">
+    <path d="M650 224h194M650 250h194M650 276h194" stroke-width="9" stroke="#263a57"/>
+    <path d="M650 224h164M650 250h112M650 276h61" stroke-width="9" stroke="#90b5ff"/>
+    <g stroke="#557bb8" fill="#192f50" stroke-width="1.6">
+      <rect x="595" y="215" width="37" height="18" rx="4"/><rect x="595" y="241" width="37" height="18" rx="4"/><rect x="595" y="267" width="37" height="18" rx="4"/>
+    </g>
+    <path d="M603 221h21m-21 6h14M603 247h21m-21 6h17M603 273h21m-21 6h11" stroke="#90b5ff" stroke-width="2.3"/>
+  </g>
+
+  <rect x="60" y="321" width="352" height="84" rx="14" fill="#123733" stroke="#39867a"/>
+  <g stroke="#54e2cb" stroke-width="2.3" fill="#163e3c">
+    <path d="M83 367l25-23 12 39 25-34-62 18 37 16M108 344l37 5" fill="none" stroke="#448e85"/>
+    <path d="M83 367l25-23 37 5" fill="none"/>
+    <circle cx="83" cy="367" r="6"/><circle cx="108" cy="344" r="7" fill="#54e2cb"/>
+    <circle cx="120" cy="383" r="5"/><circle cx="145" cy="349" r="6"/>
+  </g>
+  <text x="279" y="355" fill="#f0f5ff" font-size="23" font-weight="700">Graph traversal</text>
+  <text x="279" y="384" font-size="20">Follow up to three hops</text>
+  <text x="480" y="352" font-size="19" font-weight="600" fill="#54e2cb">If needed</text>
+  <rect x="548" y="321" width="352" height="84" rx="14" fill="#192f50" stroke="#557bb8"/>
+  <text x="724" y="355" fill="#f0f5ff" font-size="23" font-weight="700">Ranked passages</text>
+  <text x="724" y="384">Apply the score threshold</text>
+  <rect x="245" y="485" width="470" height="74" rx="14" fill="#20334a" stroke="#829dbb" stroke-width="2"/>
+  <text x="480" y="515" font-weight="700" fill="#f0f5ff" font-size="23">Write with citations</text>
+  <text x="480" y="543">Use up to two passages and case facts</text>
+  <text x="823" y="500" font-size="20" font-weight="700" fill="#ffae78">No matches</text>
+  <text x="823" y="528" font-size="19">after search</text>
+  <text x="823" y="553" font-size="19">and any retry</text>
+
+  <rect x="304" y="603" width="352" height="82" rx="14" fill="#192f50" stroke="#557bb8"/>
+  <text x="480" y="635" font-size="23" fill="#f0f5ff" font-weight="700">Audit each claim</text>
+  <text x="480" y="664">Citations, numbers and wording</text>
+  <text x="140" y="636" fill="#ffae78" font-size="24" font-weight="700">Repair once</text>
+  <text x="140" y="665">Use excerpts</text>
+  <text x="323" y="702" fill="#54e2cb" font-size="19" font-weight="600">Pass</text>
+  <text x="638" y="702" fill="#ffae78" font-size="19" font-weight="600">Fail again</text>
+  <rect x="82" y="760" width="308" height="56" rx="28" fill="#d8ede9"/>
+  <rect x="569" y="760" width="310" height="56" rx="28" fill="#dae8f9"/>
+  <g font-size="22" font-weight="700" fill="#13243a">
+    <text x="236" y="796">Return cited answer</text>
+    <text x="724" y="796">Withhold answer</text>
+  </g>
+  <path d="M52 838H908" stroke="#36475f"/>
+  <text x="480" y="871" font-size="23" font-weight="700" fill="#ffae78">Pause between agent actions</text>
+  <text x="480" y="902">Resume the saved case with its evidence, action history and next step.</text>
+</g>
+</svg>

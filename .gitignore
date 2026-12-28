@@ -1,0 +1,25 @@
+# Local application state, account stores and SQLite sidecars
+*.sqlite*
+*.db
+*.db-*
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python and development environments
+__pycache__/
+*.py[cod]
+.venv/
+.ruff_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+node_modules/
+
+# Local editor and system files
+.DS_Store
+Thumbs.db

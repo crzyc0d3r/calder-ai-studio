@@ -1,0 +1,34 @@
+[
+  {
+    "question": "What document must be on file to waive the installation fee at Hotel 12?",
+    "expected": [
+      "W12"
+    ]
+  },
+  {
+    "question": "Which property corresponds to work order WO-834?",
+    "expected": []
+  },
+  {
+    "question": "What is the installation fee for WO-899?",
+    "expected": []
+  },
+  {
+    "question": "Which signed work order authorizes the installation fee for Hotel 99?",
+    "expected": []
+  },
+  {
+    "question": "What is the installation fee for WO-811?",
+    "expected": [
+      "WO-811"
+    ]
+  },
+  {
+    "question": "What is the installation fee after site acceptance, when is it waived at Hotel 12, and how are partial receipts against the correction reference handled?",
+    "expected": [
+      "MSA",
+      "W12",
+      "CASH"
+    ]
+  }
+]

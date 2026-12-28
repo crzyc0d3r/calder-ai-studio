@@ -1,0 +1,27 @@
+# Evidence graph
+
+In Studio, choose **Builder → Workflows → Evidence graph**. For custom agents, nested teams and loops, see [Team workflows](teams.md). The first graph contains a supervisor, a memory branch, a case reader, two investigators, a mediator, a writer and a reviewer. Choose **Run workflow** for an investigation of the selected records. Nothing in the graph can approve or post a transaction.
+
+New graphs start with the project’s coordinator, writer and reviewer models. Check the assignments above the question and change them in **Run settings**. Choose **Save version** to keep those settings. Select a saved version from the menu beside the workflow name, then choose **Open in Playground** or **Evaluate**. Both actions open the selected version for review. Save any edits before switching to either view.
+
+## Follow the execution
+
+1. Select **Run settings** to change the writing instructions, writer temperature, profiles, graph hops, search cutoff or execution budgets. A model assigned to the coordinator proposes up to three searches and selects a retrieval method. With no coordinator model, the policy uses identifiers, relationship terms and punctuation.
+2. Select **Graph** to edit the workflow. Drag a card, or focus one and use the arrow keys. Select its output dot and choose another node to make a connection. Use **Disconnect** on a destination to remove an input. Add a specialist from the toolbar. New specialists receive the original plan and send proposals to the mediator.
+3. The server rejects cycles, dangling branches, duplicate edges, unknown tools and invalid final review paths. There must be one supervisor, mediator, writer and reviewer, with at least one research or graph specialist. All tools are registered in Python. The browser cannot execute arbitrary functions.
+4. Run the graph. The scheduler launches independent nodes concurrently, with at most four threads. **Messages** shows assignments, observations, competing proposals, revisions and the resulting handoffs. Select a node and choose **Output** to inspect its returned data.
+5. The mediator combines source rankings and can request another search if coverage is weak, results disagree or a specialist failed. A failed verification can trigger one revision followed by another check. The workflow withholds an answer if it still fails. Inspect the actual model inputs and outputs below the graph. Only visible model responses and tool results are included.
+6. **Save version** records the current graph and settings. **Experiments** lists saved runs. Reopen a result, select a node and choose **Rerun from here** to reuse completed upstream results and execute the other steps on the frozen snapshot. To change the model, graph or prompt, use **Run settings → Compare with last run**. Comparisons share records and a question. Each new execution can incur new charges.
+7. **Helpful** and **Unhelpful** store one rating per run. New investigations use related ratings to recommend a method and adjust the ranking of eligible sources. Explicit search directives take priority. With **Prefer positively rated local models**, assigned local roles can route to other configured local profiles using project ratings, then measured latency. Explicit offline and remote assignments stay fixed. This heuristic attributes the run rating to each participating role.
+
+## Memory and connected records
+
+In **Memory**, add notes, correct or retire them and inspect the journal at an earlier revision. **Explore** searches the most recent active notes. Optional semantic recall embeds them using the local server and stores vectors by version and model. The temporal view reads up to 500 journal events and displays up to 100 active notes. Entity names come from text patterns. Possible conflicts use shared entities or source IDs, numeric differences and negation. Treat the displayed confidence as a ranking heuristic. Consolidation saves a separate extractive summary with source note IDs. Previous versions remain in the journal. Feedback trains a small routing model and leaves language model weights unchanged.
+
+In the five-product distribution, choose **Rollout → Investigate rollout**. The snapshot includes the shared case evidence at the current revision. Individual application sandboxes stay separate. Select **Vector library** to search [your versioned index](library.md). A configured read-only connector can supply another source collection. Source text is included in snapshots. Use synthetic records.
+
+## Operational boundaries
+
+Limits apply to the foreground run. Elapsed time is checked between actions, with a timeout on chat requests. An in-flight tool may outlast that limit. Chat calls reserve a conservative UTF-8 size estimate and the maximum output before sending, then use reported tokens and configured rates when available. Remote profiles need prices for evidence graph runs. Provider billing can differ. Neural retrieval requests are separate from the chat ledger and count toward account call quotas in authenticated mode.
+
+**Settings → Operations** runs offline investigations in a background worker. Interactive model workflows execute on the Studio server. Use the [operations guide](operations.md) for authentication, access rules, queues, connectors and retention. The [retrieval guide](evidence.md) explains how to enable local neural ranking and inspect evidence. The [evaluation guide](experiments.md) covers comparisons using frozen records.

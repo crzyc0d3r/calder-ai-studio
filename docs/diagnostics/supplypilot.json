@@ -1,0 +1,12 @@
+[
+  {
+    "question": "How much does the East Bay express route cost?",
+    "expected": [
+      "RATE-7"
+    ]
+  },
+  {
+    "question": "What arrival deadline applies to Hotel 29?",
+    "expected": []
+  }
+]

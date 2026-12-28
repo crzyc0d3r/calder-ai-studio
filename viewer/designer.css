@@ -1,0 +1,75 @@
+.dx,.dxGrid,.dxPlay,.dxStage,.dxSide,.dxResult{min-width:0}
+.dxHead,.dxQuestion,.dxActions{margin:17px 0}.dxHead input{font-weight:650}.dxHead select{max-width:230px}
+.dxTabs{gap:2px;background:#e4ebe5;padding:4px;border-radius:10px}
+.dxTabs button{font-size:14px;padding:8px 13px;color:#456159}
+.dxTabs button[aria-pressed=true]{box-shadow:0 1px 4px #13382f19;background:#fff;color:var(--pine)}
+.dxQuestion{background:#fff;padding:10px;border-radius:13px;border:1px solid var(--b)}
+.dxQuestion input{flex:1;min-width:180px;border-color:transparent;font-size:16px}
+.dxQuestion select{background:#eef4ef;border:0}
+.dxTarget{border-left:3px solid #39866c;padding:2px 0 2px 14px;min-width:0}
+.dxTarget>div:first-child{flex:1 1 255px;min-width:0;overflow-wrap:anywhere}
+.dxTarget strong,.dxTarget small{display:block;font-size:14px;line-height:1.45}
+.dxTarget small{font-size:13px;color:var(--muted);margin-top:2px}
+.dxTarget .row{gap:7px;max-width:100%}
+.dxTarget button{white-space:nowrap}
+.dx .dxHead select#dxSaved{max-width:min(305px,100%)}
+.dx .dxHead>div{min-width:0;max-width:100%}
+.dx .dxHead input{max-width:100%}
+@media(max-width:530px){
+  .dx .dxHead :is(input,select){width:100%;flex:1 1 100%}
+  .dx .dxHead select#dxSaved{max-width:100%}
+  .dxTarget .row{width:100%;gap:6px}
+  .dxTarget button{flex:1 1 auto;padding:9px 6px;font-size:13px}
+}
+.dxGrid{display:grid;grid-template-columns:minmax(0,1fr) 328px;gap:15px}
+.dxStage{border-radius:14px;overflow:hidden;color:#dceaf8;background:#101d2d;border:1px solid #314759}
+.dxBar{padding:12px 15px;border-bottom:1px solid #35495a}
+.dxBar button,.dxBar select{background:#213448;color:#deedf7;border:1px solid #40566b;padding:7px 11px}
+.dxBar button:hover{background:#384b62}.dxBar .row{gap:5px}
+#dxViewport{height:462px;overflow:auto;display:grid;align-items:center;background-image:radial-gradient(#43596c7a 1.25px,transparent 1.3px);background-size:18px 18px}
+#dxSpace{position:relative;overflow:hidden;margin:auto}
+#dxCanvas{position:absolute;inset:0;transform-origin:0 0}
+.dxNode{position:absolute;display:flex;width:155px;height:74px;border:1.5px solid #637fa2;background:#1d3450;color:#e6f0ff;border-radius:13px;box-shadow:0 3px 7px #06162769}
+.dxNode.search,.dxNode.recall,.dxNode.graph{background:#123c3a;border-color:#318f86;color:#c3fbec}
+.dxNode.write,.dxNode.verify{background:#393035;border-color:#ae7652;color:#ffe0bf}
+.dxNode[data-picked=true]{outline:2px solid #ecfaff;outline-offset:3px}
+.dxCard{display:block;text-align:left;width:100%;height:100%;cursor:grab;touch-action:none;padding:10px 13px}
+.dxCard span,.dxCard b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dxCard span{font:12px var(--mono);opacity:.9}.dxCard b{font-size:16px;margin-top:6px;letter-spacing:-.03em}
+.dxCard:hover{background:#ffffff0a;color:inherit}.dxPort{position:absolute;right:-9px;top:29px;width:16px;height:16px;border-radius:50%;padding:0;background:#8fdcc8;border:3px solid #0d2133}
+.dxNode.running{background:#2e6d62;box-shadow:0 0 22px #69ffd766;border-color:#9dffe5}
+.dxNode.done:before,.dxNode.reused:before,.dxNode.error:before{content:'✓';font-size:13px;border-radius:50%;width:20px;height:20px;border:1px solid #192d36;text-align:center;color:#0a4439;background:#98f2d8;position:absolute;top:-8px;right:4px}
+.dxNode.reused:before{content:'↻';background:#cfdeff}.dxNode.error:before{content:'!';background:#ffc79f}
+.dxLegend{border-top:1px solid #35495a;color:#c1d5e5;font-size:13px;padding:15px 19px}
+.dxSide{background:white;border-radius:13px;overflow:hidden}.dxSide>.dxTabs{background:#f2f5f2;border-radius:0;padding:11px;justify-content:space-evenly}
+#dxDetails{padding:18px;overflow:auto;max-height:515px;display:grid;grid-template-columns:100%;gap:14px;font-size:14px}
+#dxDetails p{color:var(--muted)}.dx label{display:grid;font-size:14px;gap:6px}.dxFrom{background:#f4f8f5;padding-left:10px;border-radius:6px}
+.dxFrom button{color:#945129;font-size:12px}
+.dxPoint{border-top:1px solid var(--b);padding-top:15px;display:grid;gap:12px;grid-template-columns:100%}
+.dx details,.evidenceReceipt{border-top:1px solid var(--b);padding:12px 0;overflow-wrap:anywhere}
+.dx summary{color:var(--pine);font-weight:600}.dxMsg small{display:block;font-size:12px;font-weight:400}.dxMsg summary{display:grid;gap:6px}.dxMsg b{font-weight:600}
+.dxPlay{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.dxFields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.dxPlay .panel,.dx input,.dx select,.dxPlay .assignments{max-width:100%;min-width:0}
+.dxPlay .stack{display:flex;flex-direction:column;align-items:stretch}
+.evControls{border:1px solid #ccdad4;border-radius:10px;padding:12px 17px;color:inherit;margin:10px 0;min-width:0}.evControls legend{font-weight:650;padding:0 6px}
+.dxResult>p{font-size:17px;margin:10px 0}
+.dxAnswer{padding:17px 19px;background:#ecf6ef;white-space:pre-wrap;border-radius:10px;margin:15px 0;overflow-wrap:anywhere}
+.dxRun{border-top:1px solid var(--b);border-radius:0;display:flex;justify-content:space-between;text-align:left;padding:15px;width:100%}
+.dxRun small,.dxNotes small{display:block;font-weight:400;font-size:13px;margin-top:6px}
+.dxRun span:last-child{text-align:right}.dxRun span{overflow-wrap:anywhere}
+#dxAlert:not(:empty),.dxWarning{background:#fff0df;color:#83402b;padding:14px;border-radius:9px;margin-bottom:12px}
+#dxWorkspace[aria-busy=true] .dxHead,#dxWorkspace[aria-busy=true] .dxQuestion,#dxWorkspace[aria-busy=true] .dxBar{opacity:.58}
+.dx pre,#memOutput pre,.evidenceReceipt pre{overflow:auto;max-height:320px;white-space:pre-wrap;overflow-wrap:anywhere}
+#memoryDetails{margin:0}
+#memoryDetails label{min-width:0}
+#memVersion{max-width:100%}
+#memLookup{padding:16px 0 4px}
+#memLookup>input{flex:1 1 245px}
+@media(max-width:700px){#memLookup>input{flex-basis:100%}#memoryDetails .split label{width:100%}#memVersion{width:100%;margin-top:5px}}
+.dxNotes{max-height:350px;overflow:auto;margin:15px 0}.dxNotes label{display:flex;align-items:start;gap:10px;border-top:1px solid var(--b);padding:12px 0;font-weight:400;overflow-wrap:anywhere}
+#memOutput graph-viewer{margin-top:16px;display:block}#memOutput summary{margin-top:13px}
+@media(max-width:1070px){.dxGrid{grid-template-columns:100%}#dxDetails{max-height:390px}#dxViewport{height:408px}}
+@media(max-width:780px){.dxPlay{grid-template-columns:100%}.dxFields{grid-template-columns:repeat(2,minmax(0,1fr))}.dxQuestion input{order:-1;min-width:100%;font-size:14px}.dxQuestion .primary{flex:1}.dxTabs button{font-size:12px;padding:8px 9px}.dxBar select{width:125px}.dxBar button{font-size:12px}#dxViewport{height:330px}.dxHead .row{max-width:100%}.dxHead input,.dxHead select{max-width:100%}.dxRun{align-items:flex-start;flex-direction:column}.dxRun span:last-child{text-align:left}}
+.dxPlay .panel+.panel{margin-top:0}.dx label.dxToggle{display:flex;align-items:center;gap:8px}.dx label.dxToggle input{width:auto}
+#dxWorkspace[aria-busy=true] .dxHead,#dxWorkspace[aria-busy=true] .dxQuestion,#dxWorkspace[aria-busy=true] .dxBar{pointer-events:none}

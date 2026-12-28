@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Calder AI Studio</title><link rel="icon" href="data:,">
+<link rel="stylesheet" href="/lab/lab.css">
+<link rel="stylesheet" href="/lab/lab.eval.css">
+<link rel="stylesheet" href="/lab/models.css">
+<link rel="stylesheet" href="/lab/designer.css"><link rel="stylesheet" href="/lab/operations.css">
+<link rel="stylesheet" href="/lab/library.css"><link rel="stylesheet" href="/lab/teams.css">
+<script src="/lab/library.js" defer></script><script src="/lab/teams.js" defer></script>
+<script src="/lab/designer.js" defer></script><script src="/lab/operations.js" defer></script>
+<script src="/lab/models.js" defer></script><script src="/lab/targets.js" defer></script>
+<script src="/lab/lab.eval.js" defer></script>
+<script src="/lab/graph-model.js" defer></script><script src="/lab/graph-layout.js" defer></script>
+<script src="/lab/graph-view.js" defer></script><script src="/lab/timeline.js" defer></script><script src="/lab/sequence.js" defer></script><script src="/lab/communication.js" defer></script>
+<script src="/lab/studio.js" defer></script><script src="/lab/lab.js" defer></script>
+</head>
+<body>
+<header>
+  <a class="brand" aria-label="Calder AI Studio" href="/lab/"><svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#124639"/><path d="m9 24 9-16 9 16m-14-6h10" stroke="#a1f4c5" stroke-width="2" fill="none"/><g fill="#daffae"><circle cx="9" cy="24" r="3"/><circle cx="27" cy="24" r="3"/><circle cx="18" cy="9" r="3"/></g></svg><span>Calder AI <em>Studio</em></span></a>
+  <nav id="workspaceNav" aria-label="Workspace">
+    <div id="primaryViews">
+      <button data-view="overview">Overview</button>
+      <button data-view="builder" data-icon="designer">Builder</button>
+      <button data-view="playground" data-icon="run">Playground</button>
+      <button data-view="evaluate">Evaluate</button>
+      <button data-view="observability" data-icon="observe">Observability</button>
+    </div>
+    <button id="navToggle" type="button" aria-expanded="false" aria-controls="navPanel">
+      <svg class="icon navLines" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+      <span>More</span>
+      <svg class="icon navCaret" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+    </button>
+    <div id="navPanel" hidden>
+      <div class="navGroups">
+        <div role="group" aria-labelledby="navReview">
+          <span id="navReview">Project data</span>
+          <button data-view="knowledge">Knowledge</button>
+          <button data-view="memory">Memory</button>
+        </div>
+        <div role="group" aria-labelledby="navManage">
+          <span id="navManage">Workspace</span>
+          <button data-view="rollout" hidden>Rollout</button>
+          <button data-view="settings" data-icon="operations">Settings</button>
+        </div>
+      </div>
+    </div>
+  </nav>
+  <div class="context">
+    <select id="project" aria-label="Workspace"></select>
+    <a id="app" hidden aria-label="Open app" title="Open app"><span>Open app</span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
+  </div>
+</header>
+<main>
+  <div class="title"><div><h1 id="title">Overview</h1><div id="subtitle"></div></div>
+    <button class="primary" id="askRollout" hidden>Investigate rollout ↗</button>
+    <div class="row" id="chainTools" hidden>
+      <div class="traceMode"><button id="fromChain">Chain</button><button id="fromTeam">Agents</button></div>
+      <button class="line" id="journal" data-icon="clock">History</button><button class="line" id="exportTrace" data-icon="export">Export</button>
+    </div>
+    <div class="row" id="options"><button id="inspectAgent" data-icon="chain" class="line">Inspect calls</button><button id="history" data-icon="clock" class="line">History</button></div>
+  </div>
+  <p id="error" role="alert"></p>
+  <p id="busy" role="status" hidden>Reading the case…</p>
+  <div class="workspaceTabs" id="observabilityTabs" role="group" aria-label="Observability" hidden>
+    <button data-route="history" data-icon="clock">Runs</button><button data-route="chain" data-icon="chain">Traces</button>
+    <button data-route="history" data-pane="monitor" data-icon="observe">Live monitor</button>
+  </div>
+  <div class="workspaceTabs" id="settingsTabs" role="group" aria-label="Settings" hidden>
+    <button data-route="models" data-icon="models">Models</button><button data-route="operations" data-icon="operations">Operations</button>
+  </div>
+  <section id="modelLine" hidden></section>
+  <section id="streamPanel" hidden aria-label="Live inference"></section>
+  <section id="designer" hidden>
+    <div class="workspaceTabs" role="group" aria-label="Builder">
+      <button data-route="designer" data-pane="agents" data-icon="people">Agents</button>
+      <button data-route="designer" data-pane="teams" data-icon="plan">Workflows</button>
+      <button data-route="designer" data-pane="tools" data-icon="tools">Tools</button>
+      <button data-route="designer" data-pane="prompts" data-icon="write">Prompts</button>
+      <button data-route="designer" data-pane="chains" data-icon="chain">Chains</button>
+      <button data-route="designer" data-pane="versions" data-icon="clock">Versions</button>
+    </div>
+    <div id="workflowTabs" class="caTabs" role="group" aria-label="Workflows" hidden>
+      <button data-panel="teams">Team workflows</button>
+      <button data-panel="project">Project agents</button>
+      <button data-panel="graph">Evidence graph</button>
+    </div>
+    <article id="projectBuilder" class="panel" hidden>
+  <form id="settings" class="space stack">
+    <div class="row split"><h2>Project agents</h2><button type="button" id="restore" class="line">Restore defaults</button></div>
+    <p class="muted">Arrange the steps for this project in this tab. The coordinator can skip a step or retry a search. Opening Playground won’t start a run.</p>
+    <div class="grid"><div class="stack"><h3>Execution order</h3>
+    <div id="editorFlow"></div>
+    <div class="row fields"><label>Search<select id="projectMethod" aria-label="Project search method"></select></label><label>Top results<input id="limit" type="number" required min="1" max="6"></label><label>Score floor<input id="minimum" type="number" required min="0" max="100"></label><label>Graph hops<input id="hops" type="number" required min="1" max="3"></label></div>
+    <label>Additional sources<textarea id="supplement" maxlength="10000" rows="5" placeholder="Title on line one, then the source text"></textarea></label>
+    <p class="muted">Use synthetic data. Separate up to eight passages with a line containing --- . Sources are saved with the run and leave business records untouched.</p>
+    </div><div class="stack"><fieldset id="editorModels"></fieldset><div id="editorSearch"></div></div></div>
+    <p id="formError" role="alert"></p>
+    <div class="row"><button class="primary" value="play" data-icon="run">Apply &amp; open Playground</button><button class="line" value="evaluate" data-icon="evaluate">Apply &amp; evaluate</button></div>
+  </form>
+    </article>
+    <div id="dxWorkspace"></div><div id="teamBuilder" hidden></div>
+  </section><section id="rollout" hidden></section><section id="operations" hidden></section>
+  <section id="models" hidden></section>
+  <section id="overview" hidden></section>
+  <section id="run">
+    <div id="targetPicker" class="row">
+      <label for="agentTarget">Run</label>
+      <select id="agentTarget" disabled><option value="">Project agents</option></select>
+      <small id="targetDetail" hidden></small>
+      <button class="line" id="targetDesigner" data-icon="designer">Open in Builder</button>
+      <button class="line" id="targetEvaluate" data-icon="evaluate">Evaluate</button>
+    </div>
+    <form id="ask">
+      <div class="query"><span data-icon="query"></span><input id="question" maxlength="320" minlength="2" placeholder="Ask a question about this case" required aria-label="Investigation question"></div>
+      <div class="row"><select id="method" aria-label="Retrieval strategy"><option value="auto">Auto route</option><option value="lexical">BM25</option><option value="dense">Dense</option><option value="hybrid">Hybrid</option><option value="graph">GraphRAG</option></select>
+      <button type="button" id="step" data-icon="step">Step</button><button id="execute" class="primary" data-icon="run">Run agents</button></div>
+    </form>
+    <div id="snapshot"></div>
+    <article class="panel" id="savedResult" hidden></article>
+    <div class="grid" id="builtinRun">
+      <article class="panel">
+        <div class="paneltop"><h2>Execution path</h2><span id="duration" class="meta"></span></div>
+        <div class="board" id="board"></div>
+        <div id="drill"></div>
+      </article>
+      <article class="panel">
+        <div class="paneltop"><div id="tabs"><button data-right="answer">Answer</button><button data-right="sources">Evidence</button><button data-right="review">Review</button></div><button id="export" title="Download execution trace" aria-label="Download execution trace" data-icon="export"></button></div>
+        <div id="report"></div>
+      </article>
+    </div>
+    <details id="timing" class="extra"><summary>Execution timeline</summary><trace-timeline standalone></trace-timeline></details>
+  </section>
+  <section id="chain" hidden></section>
+  <section id="knowledge" hidden>
+    <div class="caTabs" role="group" aria-label="Knowledge">
+      <button data-panel="relationships">Knowledge graph</button><button data-panel="library">Vector library</button>
+    </div>
+    <div id="vectorLibrary" hidden></div><div id="caseKnowledge"><div class="metrics" id="index"></div>
+    <div class="row split"><h2>Document relationships</h2><button id="add" class="line" data-icon="plus">Add source</button></div>
+    <graph-viewer></graph-viewer>
+    <article class="panel space"><h2>Indexed sources</h2><div id="library"></div></article></div>
+  </section>
+  <section id="memory" hidden>
+    <div class="row split memoBar">
+      <div class="caTabs" role="tablist" aria-label="Project memory">
+        <button role="tab" id="notesTab" data-panel="notes" aria-controls="memoryNotes" aria-selected="true">Notes</button>
+        <button role="tab" id="explorerTab" data-panel="explorer" aria-controls="memoryDetails" aria-selected="false" tabindex="-1">Explorer</button>
+      </div>
+      <button class="primary" id="newMemory" data-icon="plus" aria-haspopup="dialog">New memory</button>
+    </div>
+    <article class="panel space" id="memoryNotes" role="tabpanel" aria-labelledby="notesTab">
+      <div class="row split">
+        <form class="row" id="recall" role="search" aria-label="Project notes">
+          <label class="memoSearch" data-icon="search"><input id="memorySearch" placeholder="Search notes" aria-label="Search remembered notes" maxlength="320"></label>
+          <button class="line">Recall</button><button type="button" id="clear" hidden>Clear</button>
+        </form>
+        <div class="row" id="counts" role="group" aria-label="Active memories by type"></div>
+      </div>
+      <div id="notes" aria-live="polite"></div>
+    </article>
+    <article class="panel space" id="memoryDetails" role="tabpanel" aria-labelledby="explorerTab" hidden></article>
+    <dialog id="memoDialog" aria-labelledby="memoTitle">
+      <div class="paneltop"><h2 id="memoTitle">New memory</h2><button id="closeMemo" aria-label="Close memory editor" data-icon="close"></button></div>
+      <form id="memo" class="stack space">
+        <label>Memory type<select id="kind" aria-describedby="hint"><option value="semantic">Semantic · reference note</option><option value="procedural">Procedural · search rule</option><option value="episodic">Episodic · prior event</option></select></label>
+        <p class="muted" id="hint"></p>
+        <label>Note<textarea id="note" autofocus required rows="5" maxlength="4096" placeholder="Record a useful observation"></textarea></label>
+        <label>Source ID or reference<input id="source" maxlength="512" placeholder="Optional"></label>
+        <div id="memoError" role="alert" hidden></div>
+        <div class="row"><button class="primary">Save memory</button><button type="reset">Clear</button></div>
+      </form>
+    </dialog>
+  </section>
+  <section id="evaluate" hidden>
+    <div id="evalShell"><p id="evalError" role="alert"></p>
+      <div class="row split" id="evRunning"><span id="evProgress" role="status"></span><button id="evStop" class="line" hidden>Stop</button></div>
+      <div id="evalDesk"></div>
+      <article id="claimPanel" class="panel space" hidden><h2>Claim checker</h2><p class="muted">Write one claim per line with numbered citations. Evaluated answers use the full frozen documents in citation order. The checker flags missing references, unsupported numbers, low word overlap and possible changes in negation. A pass cannot establish truth.</p>
+      <label>Answer to check<select id="claimSource" style="display:block;max-width:100%;margin:8px 0 15px;text-overflow:ellipsis"></select></label>
+      <div class="grid"><div><textarea rows="5" id="claim" maxlength="10000" aria-label="Claim with citations"></textarea><button id="audit" class="line">Check claims</button><div id="checks"></div></div><div id="refs"></div></div>
+    </article>
+    </div>
+  </section>
+  <section id="historyView" hidden>
+    <div id="teamMonitor" hidden></div>
+    <article id="runArchives" class="panel space">
+      <div class="row split"><h2>Run history</h2><small id="runTotal" role="status"></small></div>
+      <div class="row archiveTools">
+        <input type="search" id="findRun" aria-label="Search run history" placeholder="Search questions, workflows or run IDs">
+        <select id="runType" aria-label="Run type"><option value="">All runs</option>
+          <option value="agents">Project agents</option><option value="workflow">Saved agents and workflows</option>
+          <option value="chain">Chains and decisions</option><option value="evaluation">Evaluations</option></select>
+        <button type="button" id="compare" class="line" hidden>Compare project runs</button>
+      </div>
+      <div id="compareResults"></div><div id="runs"></div>
+    </article>
+  </section>
+</main>
+<dialog id="evalDialog" aria-labelledby="evDialogTitle"></dialog>
+<template id="chainTemplate">
+<link rel="stylesheet" href="/lab/studio.css">
+
+ <form id="ask">
+   <div class="promptbox"><span id="magnify"></span><input id="question" aria-label="Question" placeholder="Ask a question about this case" required maxlength="320" minlength="2" autocomplete="off"><button id="examples" aria-label="Example questions" type="button" title="Example questions">⌄</button></div>
+   <button id="settings" type="button" data-icon="settings">Build chain</button>
+   <button class="primary" data-icon="play" id="run">Run chain</button>
+ </form>
+ <div id="agentSource" hidden><b></b><button id="transfer" class="primary" data-icon="play">Run chain on snapshot</button></div>
+ <div id="problem" role="alert"></div>
+ <div id="scope" hidden></div>
+ <div class="bar">
+  <nav aria-label="Studio views">
+   <button data-tab="calls" data-icon="input" aria-pressed="true">Communication</button>
+   <button data-tab="canvas" data-icon="graph">Canvas</button>
+   <button data-tab="network" data-icon="network">Graph</button>
+   <button data-tab="timeline" data-icon="timeline">Timeline</button>
+   <button data-tab="checks" data-icon="check">Decision log</button>
+   <button data-tab="compare" data-icon="compare">Compare</button>
+  </nav>
+  <div class="stats" id="stats"></div>
+ </div>
+ <section id="calls"><communication-view></communication-view></section>
+ <section id="canvas" hidden>
+   <div id="work">
+     <div class="canvasHead"><span id="origin"></span><button id="reload" title="Read the current case" data-icon="refresh">Refresh</button></div>
+     <div id="viewport">
+       <div id="sheet"><div id="board"><svg id="wires" viewBox="0 0 780 400" aria-hidden="true"></svg><div id="nodes"></div></div></div>
+     </div>
+     <div class="toolbar">
+       <div class="group"><button id="previous" aria-label="Previous step" title="Previous step" data-icon="prev"></button><button id="replay" data-icon="play">Replay</button><button id="next" aria-label="Next step" title="Next step" data-icon="next"></button></div>
+       <small id="position"></small><div class="spacer"></div>
+       <div class="group"><button id="less" aria-label="Zoom out">−</button><button id="fit" title="Fit graph">Fit</button><button id="more" aria-label="Zoom in">+</button></div>
+     </div>
+   </div>
+   <aside><div class="switch"><button id="answerTab" aria-pressed="true">Answer</button><button id="inspectTab">Step details</button><button id="save" title="Download trace JSON" aria-label="Download trace JSON" data-icon="download"></button></div><div id="inspector" aria-live="polite"></div></aside>
+ </section>
+ <section id="network" hidden><graph-viewer interactive-trace></graph-viewer></section>
+ <section id="timeline" hidden><trace-timeline></trace-timeline></section>
+ <section id="checks" hidden></section>
+ <section id="compare" hidden></section>
+
+<dialog id="drawer" aria-labelledby="drawerTitle"><div class="dialogHead"><h2 id="drawerTitle"></h2><button id="close" aria-label="Close panel">×</button></div><div id="panel"></div></dialog>
+</template>
+</body>
+</html>

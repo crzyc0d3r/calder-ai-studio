@@ -1,0 +1,11 @@
+.git
+**/__pycache__
+**/*.sqlite*
+**/*.pyc
+.env
+**/.env*
+**/*.db
+**/*.db-*
+**/*.pem
+**/*.key
+.ruff_cache

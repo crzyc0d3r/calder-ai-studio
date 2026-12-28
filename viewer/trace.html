@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Trace and graph viewer · Calder AI Studio</title><link rel="icon" href="data:,">
+<style>
+body{margin:0 auto;max-width:1550px;padding:clamp(16px,4vw,60px);background:#f7f8fc;color:#172333;font:16px/1.5 "Segoe UI",system-ui,sans-serif}
+h1{letter-spacing:-.05em;margin:12px 0 0}p{margin:5px 0 18px;color:#526277}a{font-weight:600;text-decoration:none;color:#10513f}
+label{display:block;padding:20px;border:1px dashed #83ab9f;background:white;border-radius:12px;font-weight:600}
+input{display:block;width:100%;margin-top:10px;font:inherit}
+input::file-selector-button{padding:8px 12px;background:#10513f;border:0;border-radius:6px;color:white;cursor:pointer}
+[role=alert]{color:#993c24}
+communication-view[hidden]{display:none}communication-view:not([hidden]){display:block;margin-bottom:20px}
+trace-timeline:not([hidden]){display:block;margin-top:20px}
+</style></head>
+<body>
+<a href="/lab/?view=observability&amp;panel=traces" id="back">← Observability</a>
+<h1>Trace and graph viewer</h1>
+<p>Inspect a saved run, a workflow definition or a network of nodes and edges. The JSON file stays in this browser.</p>
+<label>Open a JSON file<input type="file" accept=".json,application/json"></label>
+<p role="alert"></p>
+<communication-view standalone hidden></communication-view>
+<graph-viewer standalone hidden></graph-viewer>
+<trace-timeline standalone hidden></trace-timeline>
+<script src="graph-model.js"></script><script src="graph-layout.js"></script><script src="graph-view.js"></script>
+<script src="timeline.js"></script>
+<script src="sequence.js"></script><script src="communication.js"></script><script src="open-trace.js"></script></body></html>

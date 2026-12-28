@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RevenueGuard · Installation audit</title>
+<link rel="icon" href="data:,"><link rel="stylesheet" href="ledger.css">
+<link rel="stylesheet" href="accounts.css"><script src="accounts.js" defer></script>
+<link rel="stylesheet" href="actions.css">
+<script src="ledger.js" defer></script><script src="agent.js" defer></script>
+</head>
+<body>
+<header><div class="wrap">
+  <a href="../" aria-label="RevenueGuard, back to portfolio"><svg viewBox="0 0 36 40" fill="none" aria-hidden="true"><path d="M2 3 18 0l16 3v16q-1 12-16 20Q3 31 2 19Z" fill="#0c503e"/><path stroke="#ceefb0" stroke-width="3" d="M11 24V9h8q11 0 4 8l-7 2 7 9M8 25l18-11"/></svg>RevenueGuard</a>
+  <span class="company">Calder Coffee</span>
+  <div id="appActions" class="revenueguard" role="group" aria-label="Project actions">
+    <button id="moreActions" data-symbol="more" aria-expanded="false" aria-controls="appUtilities" aria-label="More actions" title="More actions"><span>More</span></button>
+    <div id="appUtilities">
+      <button data-open="activity" data-symbol="activity">Activity</button>
+      <button id="reset" data-symbol="reset">Reset demo</button>
+    </div>
+    <button data-agent data-symbol="ask" aria-label="Ask agent" aria-haspopup="dialog" title="Ask agent"><span>Ask agent</span></button>
+  </div>
+</div></header>
+<main class="wrap">
+ <nav id="areas" aria-label="Finance workspace">
+  <button data-area="ledger" aria-pressed="true">Ledger</button>
+  <button data-area="adjustments" aria-pressed="false">Adjustments</button>
+  <button data-area="receipts" aria-pressed="false">Receipts</button>
+  <button data-area="activity" aria-pressed="false">Activity</button>
+  <span id="balance"></span>
+ </nav>
+ <div class="head"><div><p>Meridian Hotels <span> / </span> Agreement MH-24</p><h1>Installation audit</h1></div>
+ <button id="draft" class="primary" disabled>Review correction</button></div>
+ <p id="error" role="alert"></p>
+ <p id="notice" role="status"></p>
+ <div id="accountDesk" hidden></div>
+ <div id="auditDesk">
+ <section aria-label="Reconciliation" class="overview">
+  <div class="value"><span>Potential billing correction</span><strong id="total">—</strong><div id="details"></div></div>
+  <div class="buildings"><div id="skyline" aria-label="Select a property"></div>
+   <div class="legend"><span>Unbilled</span><span>Billed</span><span>Excluded</span></div>
+  </div>
+ </section>
+ <section class="workspace">
+  <div class="register">
+   <div class="flex top"><h2>Work orders</h2><button id="csv" class="quiet"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v11m-5-5 5 5 5-5M2 13v5h16v-5"/></svg>Export CSV</button></div>
+   <div id="filters"></div>
+   <table><thead><tr><th>Property</th><th class="ref">Work order</th><th>Status</th><th class="ref">Credit</th><th>Proposed</th></tr></thead><tbody id="rows"></tbody></table>
+  </div>
+  <aside>
+   <div class="evidence">
+    <div class="flex"><h2>Case evidence</h2><span id="badge"></span></div>
+    <label><span><b>Signed waiver W-12</b><small>Exclude Hotel 12 from billing</small></span><input id="waiver" role="switch" aria-label="Apply signed waiver W-12" type="checkbox"></label>
+    <div id="proof"></div>
+   </div>
+   <div id="posted"></div>
+   <small>Local review · Synthetic customer ledger</small>
+  </aside>
+ </section>
+ </div>
+</main>
+<dialog aria-labelledby="modalTitle"><form method="dialog"><div class="flex"><h2 id="modalTitle"></h2><button aria-label="Close">×</button></div><div id="modalBody"></div>
+ <div class="flex"><button>Cancel</button><button id="confirm" type="button" class="primary"></button></div></form></dialog>
+</body></html>

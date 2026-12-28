@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 812" role="img" aria-labelledby="title desc">
+  <title id="title">How BidForge reviews a proposal</title>
+  <desc id="desc">Requirements and signed evidence meet in a coverage check. Missing coverage returns to the owner. Once the owner approves every supported response, BidForge exports the proposal and compliance matrix.</desc>
+  <defs>
+    <marker id="jade" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path fill="#54e2ce" d="M0 0l10 5L0 10z"/></marker>
+    <marker id="blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path fill="#8eb4ff" d="M0 0l10 5L0 10z"/></marker>
+    <marker id="peach" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path fill="#ffb17c" d="M0 0l10 5L0 10z"/></marker>
+    <marker id="light" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path fill="#c4d5eb" d="M0 0l10 5L0 10z"/></marker>
+    <g id="site" stroke="currentColor" fill="none" stroke-width="2">
+      <path d="M1 31V10Q1 1 11 1t10 9v21z" fill="currentColor" fill-opacity=".12"/>
+      <path d="M8 10v5m6-5v5m-6 4v5m6-5v5"/>
+    </g>
+  </defs>
+  <rect x="1" y="1" width="958" height="810" rx="24" fill="#101b2a" stroke="#304157" stroke-width="2"/>
+  <g stroke-width="3" fill="none" stroke-linecap="round">
+    <path d="M440 76v5q0 18-18 18H265q-18 0-18 18v8" stroke="#54e2ce" marker-end="url(#jade)"/>
+    <path d="M520 76v5q0 18 18 18h157q18 0 18 18v8" stroke="#8eb4ff" marker-end="url(#blue)"/>
+    <path d="M247 343v25q0 18 18 18h128q18 0 18 18v7" stroke="#54e2ce" marker-end="url(#jade)"/>
+    <path d="M713 343v25q0 18-18 18H567q-18 0-18 18v7" stroke="#8eb4ff" marker-end="url(#blue)"/>
+    <path d="M409 508v9q0 18-18 18H265q-18 0-18 18v11" stroke="#ffb17c" stroke-dasharray="8 8" marker-end="url(#peach)"/>
+    <path d="M551 508v9q0 18 18 18h126q18 0 18 18v11" stroke="#c4d5eb" marker-end="url(#light)"/>
+    <path d="M247 667v27q0 18-18 18H53q-18 0-18-18V476q0-18 18-18h205" stroke="#ffb17c" stroke-dasharray="8 8" marker-end="url(#peach)"/>
+    <path d="M713 667v48" stroke="#c4d5eb" marker-end="url(#light)"/>
+  </g>
+  <g font-family="Segoe UI, Arial, sans-serif" font-size="20" text-anchor="middle" fill="#c2d2e6">
+    <rect x="301" y="22" width="358" height="57" rx="28" fill="#dce9fa"/>
+    <path fill="#107c72" d="M336 40l13 6v17l-13-6zm15 6l15-8v17l-15 8zm-9-12 13 6-5 3-8-4z"/>
+    <text x="503" y="59" font-size="24" font-weight="700" fill="#14243b">Meridian Hotels bid</text>
+    <text x="247" y="159" font-size="28" font-weight="700" fill="#54e2ce">Requirements</text>
+    <text x="713" y="159" font-size="28" font-weight="700" fill="#8eb4ff">Approved sources</text>
+    <text x="247" y="188">RFP and imported addendum</text>
+    <text x="713" y="188">Service map and partner terms</text>
+    <g transform="translate(130 206)">
+      <rect width="234" height="58" rx="7" fill="#153536" stroke="#459c96"/>
+      <path stroke="#579c98" stroke-width="4" stroke-linecap="round" d="M20 14h162M20 44h81m18 0h60"/>
+      <rect x="16" y="23" width="143" height="12" rx="4" fill="#54e2ce"/>
+      <path stroke="#54e2ce" fill="none" stroke-width="4" d="M189 29l8 8 17-18"/>
+    </g>
+    <g color="#8eb4ff" transform="translate(553 220)">
+      <use href="#site"/><use href="#site" x="27"/><use href="#site" x="54"/><use href="#site" x="81"/><use href="#site" x="108"/>
+      <use href="#site" x="135"/><use href="#site" x="162"/><use href="#site" x="189"/><use href="#site" x="216"/><use href="#site" x="243"/>
+      <g color="#ffb17c"><use href="#site" x="270"/><use href="#site" x="297"/></g>
+    </g>
+    <rect x="70" y="279" width="354" height="66" rx="13" fill="#103634" stroke="#2c8079" stroke-width="1.5"/>
+    <rect x="536" y="279" width="354" height="66" rx="13" fill="#192e4e" stroke="#4c73a5" stroke-width="1.5"/>
+    <text x="247" y="320" fill="#f2f5fa" font-weight="600" font-size="22">Find mandatory clauses</text>
+    <text x="713" y="320" fill="#f2f5fa" font-weight="600" font-size="22">Check all twelve sites</text>
+    <rect x="264" y="415" width="432" height="94" rx="15" fill="#1f334b" stroke="#849ebb" stroke-width="2"/>
+    <text x="480" y="454" fill="#f2f5fa" font-size="25" font-weight="700">Can we promise coverage?</text>
+    <text x="480" y="484">Match each claim to its source</text>
+    <text x="247" y="598" fill="#ffb17c" font-size="28" font-weight="700">Two gaps</text>
+    <text x="247" y="630">Assign an owner and attach</text>
+    <text x="247" y="656">the signed partner agreement.</text>
+    <text x="145" y="444" fill="#ffb17c" font-weight="600">Recheck</text>
+    <text x="713" y="598" fill="#f2f5fa" font-size="28" font-weight="700">All sites covered</text>
+    <text x="713" y="630">Review each response and</text>
+    <text x="713" y="656">approve the complete bid.</text>
+    <rect x="486" y="721" width="442" height="60" rx="30" fill="#dce9fa"/>
+    <text x="707" y="759" fill="#14243b" font-size="22" font-weight="700">Export proposal and matrix</text>
+  </g>
+</svg>

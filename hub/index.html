@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Enterprise AI in Action · Calder Coffee</title>
+<style>
+*{box-sizing:border-box}
+:root{font-family:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;color:#172133;font-synthesis:none;--muted:#536174;--blue:#273db7}
+body,h1,h2,h3,p{margin:0}
+body{display:grid;grid-template-columns:43fr 57fr;min-height:100dvh}
+a,button{color:inherit;font:inherit}
+a{text-decoration:none}
+button{cursor:pointer;background:none;border:none}
+a:focus-visible,button:focus-visible{outline:3px solid #f69d4d;outline-offset:4px}
+header{background:#2336a1;color:white;position:relative;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden;padding:clamp(26px,3vw,56px) 4.2vw}
+header a{display:inline-flex;align-items:center;gap:10px;font-size:16px;font-weight:600;letter-spacing:-.02em;width:max-content}
+header a:hover{text-decoration:underline}
+header a svg{width:35px;height:32px}
+h1{font:650 clamp(53px,5.6vw,102px)/1 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;letter-spacing:-.066em;max-width:11ch;margin:.52em 0 .35em}
+header p{color:#e2e9ff;max-width:42ch;font-size:clamp(16px,1.27vw,22px);line-height:1.55}
+#drawing{width:min(113%,700px);margin:10px -6.5% 6px;align-self:center;max-height:42vh;min-height:210px}
+header footer{color:#cad4ff;display:flex;gap:8px;align-items:center;font-size:14px}
+header footer:before{content:"";width:8px;height:8px;background:#83eacb;border-radius:50%}
+main{padding:clamp(26px,3vw,56px) 4.4vw;align-self:center;width:100%;max-width:1100px}
+h2{font-size:clamp(27px,2.3vw,42px);letter-spacing:-.055em;line-height:1.16;font-weight:650}
+main>p{margin:8px 0 22px;color:var(--muted);line-height:1.45;font-size:clamp(15px,1.16vw,20px)}
+nav a{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:clamp(16px,1.6vw,34px);padding:clamp(15px,2.25vh,36px) 0;position:relative;border-top:1px solid #dce1e8}
+nav a:last-child{border-bottom:1px solid #dce1e8}
+nav a:before{content:"";position:absolute;inset:4px -13px;border-radius:15px;z-index:-1}
+nav a:hover:before{background:#f4f6fb}
+nav a>svg:first-child{width:clamp(64px,5.7vw,106px);height:auto;border-radius:19%}
+nav a>svg:last-child{width:22px;transition:transform .18s ease}
+nav a:hover>svg:last-child{transform:translateX(4px)}
+h3{font-weight:670;letter-spacing:-.042em;font-size:clamp(21px,1.65vw,32px);line-height:1.25}
+nav p{color:var(--muted);margin:3px 0;line-height:1.4;font-size:clamp(14px,1.16vw,20px)}
+main footer{display:flex;align-items:center;justify-content:space-between;gap:16px;color:#516170;margin-top:22px;font-size:14px}
+main footer button{font-weight:600;color:var(--blue);padding:0;display:flex;align-items:center;gap:7px;text-align:left}
+main footer button:hover{text-decoration:underline}
+dialog{padding:28px clamp(18px,3vw,36px);max-width:min(640px,93vw);width:100%;border:none;border-radius:18px;color:inherit}
+dialog::backdrop{background:#081437ac}
+dialog button{float:right;font-size:24px}
+dialog p{line-height:1.55;color:var(--muted);margin:12px 0 22px}
+.choice{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+#pick{border:1px solid #bcc5d2;padding:8px 12px;background:white;color:inherit;font:inherit;border-radius:6px;font-weight:600}
+#current{color:#4c5c71;font-size:14px}
+#graph{display:block;width:100%;max-height:42vh;margin-top:16px;background:#101b2a;border-radius:15px}
+#resume{background:#2336a1;color:white;padding:11px 16px;font-weight:600;border-radius:8px;display:inline-block}
+#event{font-size:15px;margin:14px 0}
+@media(max-width:960px){body{grid-template-columns:40fr 60fr}header{padding:32px 3vw}h1{font-size:5.7vw}main{padding:32px 3vw}nav a{gap:12px}nav a>svg:first-child{width:56px}nav a>svg:last-child{width:17px}}
+@media(max-width:740px){body{display:block}header{padding:24px 6vw 28px}header footer{display:none}header a{font-size:14px}h1{font-size:clamp(37px,8.2vw,49px);margin-top:24px;max-width:10ch}header p{font-size:15px;max-width:45ch}#drawing{position:absolute;max-width:44%;top:12px;right:4%;min-height:0;margin:0;height:150px}main{padding:28px 6vw}main>p{margin-bottom:16px}nav a{padding:17px 0}main footer{font-size:13px}main footer span{max-width:125px;text-align:right}}
+@media(max-width:740px){#drawing{max-width:36%;right:3%;height:138px;top:16px}h1{font-size:clamp(31px,8.7vw,47px)}}
+.studio{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;margin-bottom:15px;background:#f1efff;color:#372d7a;border-radius:13px}
+.studio:hover{background:#e8e4fe}
+.studio svg{width:32px;flex:none}
+.studio b{font-size:18px;letter-spacing:-.03em}
+.studio span{font-size:14px;color:#595482;display:block}
+.studio div{flex:1}
+.studio.lab{color:#18382f;background:#e2f3e9}
+.studio.lab:hover{background:#d4edde}
+.studio.lab span{color:#3d6358}
+@media(min-width:961px) and (max-height:850px){nav a{padding-block:12px}main{padding-block:25px}main>p{margin-bottom:16px}main footer{margin-top:15px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+<a href="https://github.com/crzyc0d3r" rel="noopener"><svg viewBox="0 0 36 34" fill="none" stroke="white" stroke-width="3.5" aria-hidden="true"><path d="M10 9 2 17l8 8m16 0 8-8-8-8M23 2 13 32"/></svg>crzyc0d3r</a>
+<div><h1>Enterprise AI in Action</h1>
+<p>Calder Coffee is installing espresso machines at twelve Meridian hotels. Follow the deal from the first proposal to the final invoice.</p></div>
+<svg id="drawing" viewBox="0 0 550 340" aria-label="A Calder espresso machine pouring two cups in front of the hotel skyline" role="img">
+<defs>
+ <pattern id="windows" width="16" height="20" patternUnits="userSpaceOnUse"><rect x="3" y="4" width="7" height="10" rx="1" fill="#687ee1"/></pattern>
+ <pattern id="grate" width="8" height="5" patternUnits="userSpaceOnUse" patternTransform="skewX(-20)"><path d="M1 0v6" stroke="#404f91" stroke-width="4"/></pattern>
+ <linearGradient id="steel" x2="0" y2="1"><stop stop-color="#f9fcff"/><stop offset=".57" stop-color="#d2dff9"/><stop offset="1" stop-color="#9caff4"/></linearGradient>
+ <linearGradient id="cup"><stop stop-color="#afc3ff"/><stop offset=".36" stop-color="#fff"/><stop offset="1" stop-color="#dae5ff"/></linearGradient>
+ <g id="head"><rect width="76" height="20" rx="3" fill="#9aaeea"/><path d="M0 6H76M7 14H68" stroke="#344692" stroke-width="4"/><path d="M10 19h56l-8 12H17z" fill="url(#steel)"/><path d="M36 32v7" stroke="#ffd280" stroke-width="12"/><path d="M36 40v23" stroke="#e69754" stroke-width="3"/><rect x="62" y="8" width="57" height="9" fill="#97ace3"/><rect x="91" y="4" width="71" height="17" rx="8" fill="#122052" stroke="#6278bc" stroke-width="2"/></g>
+ <g id="china"><ellipse cx="37" cy="42" rx="52" ry="6" fill="#99b2ee"/><path d="M74 5h8q17 2 6 15-7 7-22 8" stroke="#c8dafd" stroke-width="8" fill="none"/><path d="M0 0H76Q74 36 54 39H22Q1 32 0 0Z" fill="url(#cup)"/><ellipse cx="38" cy="1" rx="38" ry="5" fill="#fff"/><ellipse cx="38" cy="2" rx="33" ry="3" fill="#bb6b35"/></g>
+ <g id="keys"><rect width="94" height="32" rx="8" fill="#233064"/><path stroke="#8599cc" stroke-width="4" d="M12 23h8m13 0h8m13 0h8m13 0h8"/><path stroke="#94f6e0" stroke-linecap="round" stroke-width="6" d="M16 11h.1M37 11h.1M58 11h.1M79 11h.1"/></g>
+</defs>
+<g fill="url(#windows)" stroke="#8596e2" stroke-width="1.4" opacity=".58">
+<path d="M11 294V168H58V105H99V77H129V294ZM411 294V125H458V52H503V180H542V294Z"/>
+<path d="M0 295H550M477 52V14M78 105V70M496 50V31"/>
+</g>
+<circle cx="399" cy="76" r="38" fill="#ffcb79"/>
+<ellipse cx="273" cy="304" rx="218" ry="18" fill="#182986"/>
+<path d="M129 82V63Q129 56 138 56H406Q415 56 415 65V82" stroke="#a5bcfc" stroke-width="6" fill="none"/>
+<g fill="none" stroke="#92b8ff" stroke-width="3.4" stroke-linecap="round"><path d="M217 65c22-16-22-20 1-42M238 56c24-16-20-30 5-48M324 61c-17-20 18-14 6-41"/></g>
+<rect x="112" y="118" width="326" height="162" fill="#101d50"/>
+<rect x="121" y="151" width="307" height="24" fill="#233677"/>
+<path d="M126 280V136m297 0v146" stroke="#7891dc" stroke-width="26"/>
+<path d="M142 276H409" stroke="#dce6ff" stroke-width="8"/>
+<path d="M130 302H167M381 302H418" stroke="#0d1943" stroke-width="12"/>
+<path d="M156 155v37q0 16-16 26l-13 16v19m264-98v37q0 16 16 26l13 16v19" stroke="#bccdf9" stroke-width="6" fill="none"/>
+<use href="#head" x="179" y="159" transform="translate(435) scale(-1 1)"/><use href="#head" x="298" y="159"/>
+<use href="#china" x="178" y="222"/><use href="#china" x="297" y="222"/>
+<rect x="102" y="269" width="347" height="30" rx="6" fill="url(#steel)"/><rect x="114" y="275" width="323" height="10" rx="2" fill="url(#grate)"/>
+<rect x="98" y="76" width="354" height="82" rx="14" fill="url(#steel)"/>
+<path d="M110 85H440" stroke="#fff" stroke-width="5" stroke-linecap="round"/><use href="#keys" x="133" y="102"/><use href="#keys" x="324" y="102"/>
+<circle cx="275" cy="117" r="32" fill="#9dafe0"/><circle cx="275" cy="117" r="27" fill="#152553" stroke="white" stroke-width="2"/>
+<path d="M257 121a19 19 0 1 1 36 0" stroke="#8eedd9" stroke-dasharray="2 4" stroke-width="5" fill="none"/>
+<path d="m275 117 12-12" stroke="#ffca75" stroke-width="3"/><circle cx="275" cy="117" r="4" fill="#ffce83"/>
+<path d="M268 130h14" stroke="#d3dcff" stroke-width="3"/>
+</svg>
+<footer>Local workspace with synthetic records</footer>
+</header>
+<main><h2>Choose a workspace</h2><p>Each product saves your decisions independently.</p>
+<a class="studio lab" href="/lab/?view=overview"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#124639"/><path d="M8 21l8-14 8 14m-13-5h10" stroke="#a1f4c5" stroke-width="2" fill="none"/><g fill="#ddffc3"><circle cx="8" cy="21" r="3"/><circle cx="24" cy="21" r="3"/><circle cx="16" cy="8" r="3"/></g></svg><div><b>Calder AI Studio</b><span>Build workflows, test answers and inspect runs</span></div>↗</a>
+<nav aria-label="Product workspaces">
+<a href="/revenueguard/">
+<svg viewBox="0 0 72 72" aria-hidden="true"><path fill="#0a4938" d="M0 0h72v72H0z"/><path d="M16 15 36 10 56 15v22q-1 12-20 25Q17 49 16 37Z" fill="#12674d" stroke="#93e6b4" stroke-width="2"/><path stroke="#c5efb0" fill="none" stroke-width="3.3" d="M28 44V23h11q12 1 5 10l-10 3 9 12M23 45l25-15"/></svg>
+<div><h3>RevenueGuard</h3><p>Reconcile $9,600 in potential missed charges.</p></div></a>
+<a href="/fieldsense/">
+<svg viewBox="0 0 72 72" aria-hidden="true"><path fill="#ffcc4f" d="M0 0h72v72H0z"/><g fill="none" stroke="#163e3d" stroke-width="3.6" stroke-linejoin="round"><path d="M13 25V13H25M47 13H59V25M13 47V59H25M47 59H59V47"/><path d="M18 37H27L31 26 39 48 44 33 48 37H55"/></g></svg>
+<div><h3>FieldSense</h3><p>Identify a valve kit and book the right technician.</p></div></a>
+<a href="/supplypilot/">
+<svg viewBox="0 0 72 72" aria-hidden="true"><path fill="#10273b" d="M0 0h72v72H0z"/><path d="M7 15Q30 52 61 52M11 60Q23 26 39 30T57 6" stroke="#365b72" stroke-width="1.5" fill="none"/><path fill="#65ecdb" d="m13 35 46-21-19 46-6-19Z"/><path d="M34 41 58 14 40 59" fill="#3ab2b4"/><circle cx="21" cy="51" r="5" fill="#ffc47a"/></svg>
+<div><h3>SupplyPilot</h3><p>Reroute two delayed machines before noon.</p></div></a>
+<a href="/invoiceiq/">
+<svg viewBox="0 0 72 72" aria-hidden="true"><path fill="#2452ea" d="M0 0h72v72H0z"/><path d="M18 12H45L54 21V59l-6-4-6 4-6-4-6 4-6-4-6 4Z" fill="white"/><path d="M45 12V22H55" fill="#a8c1ff"/><path d="M25 26H40M25 34H46M25 42H35" stroke="#2452ea" stroke-width="3"/><circle cx="51" cy="48" r="10" fill="#ffb26e"/><path d="m46 48 4 4 6-8" fill="none" stroke="#493120" stroke-width="2.4"/></svg>
+<div><h3>InvoiceIQ</h3><p>Investigate a $7,000 supplier invoice hold.</p></div></a>
+<a href="/bidforge/">
+<svg viewBox="0 0 72 72" aria-hidden="true"><path fill="#f1e6fa" d="M0 0h72v72H0z"/><path d="M14 24 36 12 58 24 36 36Z" fill="#511949"/><path d="M14 34 36 46 58 34M14 44 36 56 58 44" fill="none" stroke="#a12060" stroke-width="5" stroke-linejoin="round"/></svg>
+<div><h3>BidForge</h3><p>Check a four-hour service promise across 12 sites.</p></div></a>
+</nav>
+<footer><button id="peek"><svg width="23" height="22" viewBox="0 0 24 22" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><rect x="1.5" y="2" width="6" height="6" rx="1.5"/><rect x="16.5" y="14" width="6" height="6" rx="1.5"/><path d="M5 8v5q0 4 4 4h7M8 5h7q5 0 5 5v4"/></svg>Inspect workflows</button><span>Python · SQLite · Browser APIs</span></footer>
+</main>
+<dialog aria-labelledby="graphTitle"><button aria-label="Close" onclick="this.closest('dialog').close()">×</button>
+<h2 id="graphTitle">Workflow checkpoints</h2>
+<p>The highlighted path shows the latest decision. Each branch waits for your input, then checks the records again.</p>
+<div class="choice"><select id="pick" aria-label="Workflow"></select><span id="current"></span></div>
+<svg id="graph" role="img" viewBox="0 0 460 304" aria-label="Workflow branches"></svg>
+<p id="event" role="status"></p><a id="resume">Open workspace</a></dialog>
+<script>
+const links=[...document.querySelectorAll('nav a')]
+for(const link of links)link.insertAdjacentHTML('beforeend','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M3 12H21M13 4l8 8-8 8"/></svg>')
+const pick=document.querySelector('#pick'), graph=document.querySelector('#graph')
+for(const link of links)pick.add(new Option(link.querySelector('h3').textContent,link.href))
+function drawGraph(flow){
+  graph.replaceChildren()
+  graph.setAttribute('aria-label','Current decision is '+flow.cursor)
+  const svg=(tag,props,text='')=>{
+    const element=document.createElementNS('http://www.w3.org/2000/svg',tag)
+    for(const [attribute,value] of Object.entries(props))element.setAttribute(attribute,value)
+    element.textContent=text
+    graph.append(element)
+  }
+  const color='#57e0cb',slate='#536982'
+  const nodes=flow.nodes.filter(n=>n.wait), check=flow.nodes.find(n=>n.exits.length>1)
+  const label=(x,y,name,fill='#ecf2ff')=>svg('text',{x,y,fill,'text-anchor':'middle','font-size':17,'font-weight':600},name)
+  const line=(d,stroke)=>svg('path',{d,stroke,'stroke-width':2.25,fill:'none'})
+  const box=(x,y,name,on,edge=slate)=>{
+    svg('rect',{x,y,width:188,height:44,rx:10,fill:on?'#103932':'#1a2d43',stroke:on?color:edge,'stroke-width':1.6})
+    label(x+94,y+28,name,on?color:'#d5e3f5')
+  }
+  const start=flow.trace[0].node
+  box(136,15,start,false,'#8bb4ff')
+  line('M230 59v24m-6-6 6 6 6-6','#8bb4ff')
+  box(136,86,check.name,false,'#8bb4ff')
+  const branches=check.exits.map(key=>nodes.find(n=>n.name===key))
+  for(const node of branches.toSorted((a,b)=>Number(a.name===flow.cursor)-Number(b.name===flow.cursor))){
+    const right=branches.indexOf(node)%2===1, y=branches.indexOf(node)<2?192:257
+    const active=node.name===flow.cursor, end=right?250:210, offset=right?-6:6
+    line('M230 130V'+(y-9)+'q0 9 '+(right?9:-9)+' 9H'+end+'m'+offset+' -5 '+(-offset)+' 5 '+offset+' 5',active?color:slate)
+    box(right?254:18,y-22,node.name,active)
+  }
+}
+pick.onchange=async()=>{
+  const url=pick.value
+  document.querySelector('#resume').href=url
+  try{
+    const {flow,version,history}=await (await fetch(url+'api/state')).json()
+    if(pick.value!==url)return
+    document.querySelector('#current').textContent='Revision '+version
+    drawGraph(flow)
+    document.querySelector('#event').textContent=history.at(-1)?.summary||'The original case is ready for its first decision.'
+  }catch{
+    graph.replaceChildren()
+    document.querySelector('#event').textContent='Could not read the saved checkpoint.'
+  }
+}
+document.querySelector('#peek').onclick=()=>{document.querySelector('dialog').showModal();pick.onchange()}
+</script>
+</body></html>

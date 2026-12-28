@@ -1,0 +1,167 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 820" width="960" height="820" role="img" aria-labelledby="heading details">
+  <title id="heading">RevenueGuard installation billing review</title>
+  <desc id="details">Match twelve accepted installations to four invoice lines at $1,200 each. The initial proposal is $9,600. An optional countersigned waiver for Oakland removes $1,200 and invalidates the draft. A reviewer may approve a fresh proposal and post a correction to the sandbox only once.</desc>
+  <defs>
+    <marker id="green" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="13" markerHeight="13" orient="auto"><path d="m0 0 10 5-10 5z" fill="#53dfcc"/></marker>
+    <marker id="blue" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="13" markerHeight="13" orient="auto"><path d="m0 0 10 5-10 5z" fill="#8cb4ff"/></marker>
+    <marker id="gold" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="13" markerHeight="13" orient="auto"><path d="m0 0 10 5-10 5z" fill="#ffaf77"/></marker>
+    <marker id="white" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="13" markerHeight="13" orient="auto"><path d="m0 0 10 5-10 5z" fill="#bed1e5"/></marker>
+    <style>
+      text{font-family:'Segoe UI',Arial,sans-serif;text-anchor:middle;fill:#c2d1e3;font-size:20px}
+      .heading{font-weight:700;font-size:28px;fill:#f0f5ff}.node{fill:#f0f5ff;font-weight:700;font-size:23px}
+      .mint{fill:#53dfcc}.blue{fill:#8cb4ff}.orange{fill:#ffaf77}.ink{fill:#102137}
+      .branch{font-size:18px;font-weight:600}.number{font-size:17px;font-weight:600}
+      .route{stroke-linecap:round;stroke-linejoin:round;fill:none;stroke-width:3}
+    </style>
+  </defs>
+  <rect x="1" y="1" width="958" height="818" rx="24" fill="#101b2a" stroke="#314359" stroke-width="2"/>
+  <g class="route">
+    <path d="M417 82V96Q417 109 404 109H266Q248 109 248 127V139" stroke="#53dfcc" marker-end="url(#green)"/>
+    <path d="M543 82V96Q543 109 556 109H694Q712 109 712 127V139" stroke="#8cb4ff" marker-end="url(#blue)"/>
+    <path d="M248 331V360Q248 378 266 378H452Q466 378 466 392V411" stroke="#53dfcc" marker-end="url(#green)"/>
+    <path d="M712 331V360Q712 378 694 378H508Q494 378 494 392V411" stroke="#8cb4ff" marker-end="url(#blue)"/>
+    <path d="M414 497V515Q414 531 398 531H266Q248 531 248 549V564" stroke="#ffaf77" stroke-dasharray="8 8" marker-end="url(#gold)"/>
+    <path d="M546 497V515Q546 531 562 531H694Q712 531 712 549V564" stroke="#bed1e5" marker-end="url(#white)"/>
+    <path d="M86 711H61Q38 711 38 688V478Q38 456 60 456H269" stroke="#ffaf77" stroke-dasharray="8 8" marker-end="url(#gold)"/>
+    <path d="M712 704V738" stroke="#bed1e5" marker-end="url(#white)"/>
+  </g>
+  <rect x="268" y="24" width="424" height="58" rx="29" fill="#dbe9fa"/>
+  <g transform="translate(308 39)" stroke="#188780" fill="none" stroke-width="3" stroke-linecap="round">
+    <path d="M0 0H20V28H0ZM5 7H15M5 14H12M5 21H10"/>
+  </g>
+  <text class="node ink" x="507" y="61">$1,200 per installation</text>
+  <text class="heading mint" x="248" y="171">Signed work orders</text>
+  <text x="248" y="202">12 hotels accepted the work</text>
+  <g transform="translate(89 224)">
+    <g transform="translate(0 0)">
+      <rect width="44" height="42" rx="6" fill="#113733" stroke="#278175" stroke-width="1.5"/>
+      <text class="number mint" x="21" y="28">01</text>
+      <circle fill="#53dfcc" cx="40" cy="5" r="8"/>
+      <path d="m36 5 3 3 5-6" fill="none" stroke="#113733" stroke-width="2" stroke-linecap="round"/>
+    </g>
+    <g transform="translate(54 0)">
+      <rect width="44" height="42" rx="6" fill="#113733" stroke="#278175" stroke-width="1.5"/>
+      <text class="number mint" x="21" y="28">02</text>
+      <circle fill="#53dfcc" cx="40" cy="5" r="8"/>
+      <path d="m36 5 3 3 5-6" fill="none" stroke="#113733" stroke-width="2" stroke-linecap="round"/>
+    </g>
+    <g transform="translate(108 0)">
+      <rect width="44" height="42" rx="6" fill="#113733" stroke="#278175" stroke-width="1.5"/>
+      <text class="number mint" x="21" y="28">03</text>
+      <circle fill="#53dfcc" cx="40" cy="5" r="8"/>
+      <path d="m36 5 3 3 5-6" fill="none" stroke="#113733" stroke-width="2" stroke-linecap="round"/>
+    </g>
+    <g transform="translate(162 0)">
+      <rect width="44" height="42" rx="6" fill="#113733" stroke="#278175" stroke-width="1.5"/>
+      <text class="number mint" x="21" y="28">04</text>
+      <circle fill="#53dfcc" cx="40" cy="5" r="8"/>
+      <path d="m36 5 3 3 5-6" fill="none" stroke="#113733" stroke-width="2" stroke-linecap="round"/>
+    </g>
+    <g transform="translate(216 0)">
+      <rect width="44" height="42" rx="6" fill="#113733" stroke="#278175" stroke-width="1.5"/>
+      <text class="number mint" x="21" y="28">05</text>
+      <circle fill="#53dfcc" cx="40" cy="5" r="8"/>
+      <path d="m36 5 3 3 5-6" fill="none" stroke="#113733" stroke-width="2" stroke-linecap="round"/>
+    </g>
+    <g transform="translate(270 0)">
+      <rect width="44" height="42" rx="6" fill="#113733" stroke="#278175" stroke-width="1.5"/>
+      <text class="number mint" x="21" y="28">06</text>
+      <circle fill="#53dfcc" cx="40" cy="5" r="8"/>
+      <path d="m36 5 3 3 5-6" fill="none" stroke="#113733" stroke-width="2" stroke-linecap="round"/>
+    </g>
+    <g transform="translate(0 53)">
+      <rect width="44" height="42" rx="6" fill="#113733" stroke="#278175" stroke-width="1.5"/>
+      <text class="number mint" x="21" y="28">07</text>
+      <circle fill="#53dfcc" cx="40" cy="5" r="8"/>
+      <path d="m36 5 3 3 5-6" fill="none" stroke="#113733" stroke-width="2" stroke-linecap="round"/>
+    </g>
+    <g transform="translate(54 53)">
+      <rect width="44" height="42" rx="6" fill="#113733" stroke="#278175" stroke-width="1.5"/>
+      <text class="number mint" x="21" y="28">08</text>
+      <circle fill="#53dfcc" cx="40" cy="5" r="8"/>
+      <path d="m36 5 3 3 5-6" fill="none" stroke="#113733" stroke-width="2" stroke-linecap="round"/>
+    </g>
+    <g transform="translate(108 53)">
+      <rect width="44" height="42" rx="6" fill="#113733" stroke="#278175" stroke-width="1.5"/>
+      <text class="number mint" x="21" y="28">09</text>
+      <circle fill="#53dfcc" cx="40" cy="5" r="8"/>
+      <path d="m36 5 3 3 5-6" fill="none" stroke="#113733" stroke-width="2" stroke-linecap="round"/>
+    </g>
+    <g transform="translate(162 53)">
+      <rect width="44" height="42" rx="6" fill="#113733" stroke="#278175" stroke-width="1.5"/>
+      <text class="number mint" x="21" y="28">10</text>
+      <circle fill="#53dfcc" cx="40" cy="5" r="8"/>
+      <path d="m36 5 3 3 5-6" fill="none" stroke="#113733" stroke-width="2" stroke-linecap="round"/>
+    </g>
+    <g transform="translate(216 53)">
+      <rect width="44" height="42" rx="6" fill="#113733" stroke="#278175" stroke-width="1.5"/>
+      <text class="number mint" x="21" y="28">11</text>
+      <circle fill="#53dfcc" cx="40" cy="5" r="8"/>
+      <path d="m36 5 3 3 5-6" fill="none" stroke="#113733" stroke-width="2" stroke-linecap="round"/>
+    </g>
+    <g transform="translate(270 53)">
+      <rect width="44" height="42" rx="6" fill="#113733" stroke="#278175" stroke-width="1.5"/>
+      <text class="number mint" x="21" y="28">12</text>
+      <circle fill="#53dfcc" cx="40" cy="5" r="8"/>
+      <path d="m36 5 3 3 5-6" fill="none" stroke="#113733" stroke-width="2" stroke-linecap="round"/>
+    </g>
+  </g>
+  <text class="heading blue" x="712" y="171">Customer invoices</text>
+  <text x="712" y="202">4 installations already billed</text>
+  <g transform="translate(574 219)">
+    <g transform="translate(0 0)">
+      <rect width="276" height="23" rx="5" fill="#182e51" stroke="#426ea6" stroke-width="1.3"/>
+      <text class="number blue" x="53" y="18">INV-561</text>
+      <path d="M106 8h56m-56 7h35" stroke="#6185c5" stroke-width="3" stroke-linecap="round"/>
+      <text class="number" x="226" y="18">$1,200</text>
+    </g>
+    <g transform="translate(0 27)">
+      <rect width="276" height="23" rx="5" fill="#182e51" stroke="#426ea6" stroke-width="1.3"/>
+      <text class="number blue" x="53" y="18">INV-563</text>
+      <path d="M106 8h56m-56 7h35" stroke="#6185c5" stroke-width="3" stroke-linecap="round"/>
+      <text class="number" x="226" y="18">$1,200</text>
+    </g>
+    <g transform="translate(0 54)">
+      <rect width="276" height="23" rx="5" fill="#182e51" stroke="#426ea6" stroke-width="1.3"/>
+      <text class="number blue" x="53" y="18">INV-565</text>
+      <path d="M106 8h56m-56 7h35" stroke="#6185c5" stroke-width="3" stroke-linecap="round"/>
+      <text class="number" x="226" y="18">$1,200</text>
+    </g>
+    <g transform="translate(0 81)">
+      <rect width="276" height="23" rx="5" fill="#182e51" stroke="#426ea6" stroke-width="1.3"/>
+      <text class="number blue" x="53" y="18">INV-568</text>
+      <path d="M106 8h56m-56 7h35" stroke="#6185c5" stroke-width="3" stroke-linecap="round"/>
+      <text class="number" x="226" y="18">$1,200</text>
+    </g>
+  </g>
+  <text class="branch mint" x="355" y="363">Site ID</text>
+  <text class="branch blue" x="605" y="363">Billed amounts</text>
+  <rect x="273" y="414" width="414" height="83" rx="16" fill="#203248" stroke="#89a3bd" stroke-width="2"/>
+  <text class="node" x="480" y="449">Reconcile each hotel</text>
+  <text x="480" y="477">Subtract billed amounts and credits</text>
+  <text class="branch orange" x="159" y="436">Discard old draft</text>
+  <text class="heading orange" x="248" y="598">Signed waiver W-12</text>
+  <text x="248" y="629">If present, exclude Oakland.</text>
+  <text x="248" y="656">Seven open sites remain.</text>
+  <rect x="87" y="677" width="322" height="68" rx="13" fill="#302b31" stroke="#a06d4a" stroke-width="1.5"/>
+  <text class="node orange" x="248" y="719">$9,600 − $1,200</text>
+  <text class="branch orange" x="248" y="783">$8,400 for fresh review</text>
+  <text class="heading" x="712" y="598">Finance review</text>
+  <text x="712" y="629">Prepare a draft for eligible sites.</text>
+  <text x="712" y="656">Approve only the current version.</text>
+  <g transform="translate(602 679)">
+    <rect x="0" y="0" width="21" height="22" rx="4" fill="#53dfcc"/>
+    <rect x="28" y="0" width="21" height="22" rx="4" fill="#53dfcc"/>
+    <rect x="56" y="0" width="21" height="22" rx="4" fill="#53dfcc"/>
+    <rect x="84" y="0" width="21" height="22" rx="4" fill="#53dfcc"/>
+    <rect x="112" y="0" width="21" height="22" rx="4" fill="#53dfcc"/>
+    <rect x="140" y="0" width="21" height="22" rx="4" fill="#53dfcc"/>
+    <rect x="168" y="0" width="21" height="22" rx="4" fill="#53dfcc"/>
+    <rect x="196" y="0" width="21" height="22" rx="4" fill="#53dfcc"/>
+  </g>
+  <rect x="516" y="742" width="392" height="54" rx="27" fill="#dbe9fa"/>
+  <text class="node ink" x="712" y="777">Post to the sandbox once</text>
+  <text class="node" x="813" y="449">$9,600</text>
+  <text x="813" y="478">8 open sites</text>
+  <path d="M688 456H732" stroke="#89a3bd" stroke-width="2" stroke-dasharray="4 5"/>
+</svg>

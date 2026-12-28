@@ -1,0 +1,162 @@
+.caTabs{display:flex;align-items:center;gap:3px;margin:0 0 18px;width:fit-content;max-width:100%;background:#e4ede8;padding:4px;border-radius:11px}
+.caTabs button{padding:8px 15px;color:#3f6055}
+.caTabs button[aria-pressed=true]{background:white;box-shadow:0 1px 4px #13433620;color:#103f35}
+.ct{--deep:#0d2434;--aqua:#52dcca;min-width:0;font-variant-numeric:tabular-nums}
+.ct :is(label,button,aside,div,span,select,pre){min-width:0}
+.ct .panel{margin:0;padding:21px;align-self:start}
+.ct small{display:block;font-size:13px}
+.ct label{display:grid;gap:6px;font-weight:600;font-size:14px;align-content:start}
+.ct input:not([type=checkbox]),.ct textarea,.ct select{width:100%;max-width:100%;font-weight:450;font-size:14px}
+.ct textarea{resize:vertical;line-height:1.5}
+.ct pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto;font:13px/1.55 var(--mono);margin:7px 0}
+.ct h2{font-size:19px}
+.ct details{overflow-wrap:anywhere}
+.ct details summary{cursor:pointer}
+.ct .row{gap:10px}
+.ct>.dxTarget{margin-bottom:17px}
+.ct .dxTarget .row{gap:7px}
+.ct .dxTarget strong{color:var(--pine)}
+.ct .ctHeader>.dxTarget{align-items:center}
+.ct .ctHeader>div:first-child{min-width:0}
+.ct .ctHeader label:has(#ctVersions){flex-basis:240px}
+.ct :is(.ctDecision,.ctForm,.ctList){display:grid;gap:16px}
+.ct .ctCheck{display:flex;align-items:center;gap:9px;font-size:14px;font-weight:510;overflow-wrap:anywhere}
+.ct .ctCheck input{margin:0;width:17px;height:17px;accent-color:var(--pine);flex:none}
+.ctCheck:has(:disabled){color:var(--muted)}
+.ctAgents,.ctFlow,.ctTwo,.ctStats,.ctWatch{display:grid;gap:18px}
+.ctAgents{grid-template-columns:minmax(225px,1fr) minmax(0,3.1fr)}
+.ctTwo{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+.ctAgents :is(.ctForm,.ctTwo),.ctVersion{min-width:0;align-content:start;overflow-wrap:anywhere}
+.ctAgents .ctForm{min-width:0}
+.ctInset{background:#f4f7f4;border:1px solid #e0e7e1;border-radius:11px;padding:16px}
+.ctInset small,.ctChoices small{font-weight:400;color:var(--muted);margin-top:2px}
+.ctExcerpt{white-space:pre-wrap;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
+.ctChoices{display:grid;gap:8px}
+.ctChoices .ctCheck{border:1px solid var(--b);border-radius:10px;padding:10px 12px;align-items:start;cursor:pointer}
+.ctChoices .ctCheck input{margin-top:2px}
+.ctChoices .ctCheck:has(:checked){background:#eff9f2;border-color:#80b49f}
+.ctChoices .ctCheck:has(:disabled){cursor:default;background:#f7f8f7}
+.ctCopy{display:flex;align-items:end;gap:10px;flex-wrap:wrap}
+.ctCopy label{flex:1 1 160px}
+.ct #ctPromptPreview{margin:0;max-height:350px;font:14px/1.6 var(--mono);color:#174937}
+#ctOrder{padding:0;margin:0;display:grid;gap:8px}
+#ctOrder li{display:flex;align-items:center;gap:7px;font-size:14px}
+#ctOrder span{border-radius:100%;flex:none;width:22px;height:22px;background:var(--pine);color:white;display:grid;place-items:center;font-size:12px}
+#ctOrder b{margin-right:auto;font-weight:570}
+#ctOrder button{padding:4px;width:33px;min-height:33px;flex:none;font-size:16px}
+.ctVersions{padding:22px}
+.ctVersions small{color:var(--muted)}
+.ctVersions .ctFilters{margin:18px 0;min-width:0}
+.ctVersions .ctFilters input[type=search]{flex:1 1 220px}
+.ctVersions .ctFilters select{width:auto}
+.ctVersion{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:15px 0;border-top:1px solid var(--b)}
+.ctVersion h3{margin:3px 0;font-size:17px}
+.ctVersion .row{flex:none}
+.ctVersion .ctReason{color:#8f4a1c}
+.ctEmpty{border-top:1px solid var(--b);display:grid;gap:12px;padding-top:18px}
+.ctList{max-height:74vh;overflow:auto}
+.ctList .ctItem{display:flex;gap:11px;text-align:left;justify-content:start;padding:10px 9px;overflow-wrap:anywhere}
+.ctList .ctItem[aria-pressed=true]{background:#e4f4eb;color:#164637}
+.ctItem small{margin-top:4px;font-weight:410}
+.ctAvatar{flex:none;width:34px;height:34px;display:grid;place-items:center;border-radius:10px;background:#174d40;color:#d9ffce;font-size:18px}
+#ctNotice:not(:empty){margin:0 0 12px;padding:10px 13px;border-radius:8px;background:#e2f4e8}
+#ctNotice[role=alert]:not(:empty),.ct p[role=alert]{background:#ffeddf;color:#883721;padding:10px 13px}
+.ct #ctMcp{display:grid;gap:10px}
+.ctHeader>.row{align-items:end}
+.ctHeader label{flex:1 1 160px}
+.ctHeader label:has(#ctSteps){flex:0 1 98px}
+.ctHeader label:has(#ctName),.ctHeader label:has(#ctQuestion){flex:3 1 240px}
+.ctHeader .row button{height:41px}
+.ctFlow{grid-template-columns:minmax(0,2.1fr) minmax(285px,1fr);margin:17px 0;align-items:start}
+.ctCanvas{background:var(--deep);color:#eff9ff;border:1px solid #243e50;border-radius:15px;overflow:hidden}
+.ctBar{padding:12px 14px;border-bottom:1px solid #294457;background:#132e40}
+.ct .ctBar{gap:6px}
+.ctBar button,.ctCanvas button.line{color:#deebf5;border:1px solid #436072;padding:7px 11px;font-size:13px;background:#1b384d}
+.ctBar button:hover,.ctCanvas button.line:hover{color:white;background:#345568}
+.ctScroll{padding:20px 0;overflow:auto;max-height:620px;min-height:305px;background:radial-gradient(#7196b240 1px,transparent 1px) center/19px 19px}
+.ctMap{position:relative;width:min(560px,100%);margin:auto;display:grid;justify-items:center;gap:23px}
+.ctMap svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.ctMap .ctNode,.ctEnd{width:54%;height:62px;position:relative;display:grid;place-items:center;gap:1px;padding:8px 10px;border:1px solid #577389;border-radius:12px;background:#1b384c;color:#f2f8fc}
+.ctNode small{font-size:12px;letter-spacing:.015em;color:#b9d3e5}
+.ctNode b{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:100%}
+.ctNode[aria-pressed=true],.ctNode:hover{background:#103e40;border-color:var(--aqua);box-shadow:0 0 0 3px #46cbbb26}
+.ctNode[aria-pressed=true] small{color:#83f3d8}
+.ctEnd{background:#d9eaf6;height:40px;margin:11px auto 12px;color:#122d42;font-size:14px;font-weight:650;border-radius:24px}
+.ctZero{padding:62px 8%;min-height:306px;display:grid;gap:15px;align-content:center}
+.ctZero p,.ctFeed p{color:#caddea}
+.ctZero .primary{background:#74dfc0;color:#0b352d}
+.ctLegend{display:flex;gap:20px;padding:13px 19px;font-size:13px;color:#c8d8e3;border-top:1px solid #284153}
+.ctLegend span:before{content:"";display:inline-block;background:var(--aqua);width:23px;height:3px;vertical-align:middle;margin-right:8px}
+.ctLegend span+span:before{background:#ffb77e}
+.ct #ctProperties{max-height:720px;overflow:auto}
+.ct #ctPast{width:auto;max-width:min(70vw,380px)}
+#ctTrace{scroll-margin-top:20px;overflow-wrap:anywhere}
+.ctState{display:inline-block;padding:4px 9px;border-radius:20px;font-size:13px;background:#ebefef;color:#42565c}
+.ctState:is([data-status=finished],[data-status=answered],[data-status=yes]){background:#def4e5;color:#15543b}
+.ctState:is([data-status=failed],[data-status=limited],[data-status=stopped],[data-status=review]){background:#ffe7d4;color:#8b4321}
+.ctStep{border-top:1px solid var(--b);padding:12px 0}
+.ctStep>summary{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ctStep>summary:before{content:"›";font-size:19px}
+.ctStep[open]>summary:before{transform:rotate(90deg)}
+.ctStep>summary small{margin-left:auto}
+.ctAnswer,.ctDecision,.ctFeed{padding:18px 20px;margin:15px 0;border-radius:12px;background:#eff6f1}
+.ctDecision{background:#fff4e6}
+.ctAnswer p,.ctStep p{white-space:pre-line;margin:8px 0}
+.ctAnswer details{margin:5px 0}
+.ct .ctControls{margin:17px 0}
+.ctControls select{width:auto}
+.ctStats{grid-template-columns:repeat(4,minmax(0,1fr))}
+.ctStats b{display:block;font-size:clamp(22px,2.2vw,33px);letter-spacing:-.045em;margin:7px 0;overflow-wrap:anywhere}
+.ctWatch{grid-template-columns:1.45fr 1fr;margin:16px 0}
+.ctFeed{background:var(--deep);color:#eef6fc;overflow:auto;max-height:315px}
+.ctFeed small{color:#b9d6e6}
+.ctFeed>div>span{color:#64f2c8}
+.ctFeed p{margin:14px 0}
+.ctFeed pre{background:#173649;color:#acfae6;padding:12px}
+.ctWatch .ctFeed{margin:0}
+.ctChart{height:168px;display:flex;gap:2%;position:relative;background:repeating-linear-gradient(to bottom,#e5ede7 0 1px,transparent 1px 25%);border-bottom:1px solid #bdd0c6}
+.ctChart>div{display:flex;align-items:end;justify-content:center;flex:1;position:relative}
+.ctChart>div>div{width:min(100%,48px);background:#2c8873;border-radius:5px 5px 0 0;transition:height .2s}
+.ctChart>div:last-child>div{background:#14513f}
+.ctChart small{position:absolute;top:0;text-align:center;min-width:76px;background:var(--deep);color:white;display:none;padding:7px;z-index:2;border-radius:8px}
+.ctChart>div:is(:hover,:focus) small{display:block}
+.ctChart>div:first-child small{left:0}
+.ctChart>div:last-child small{right:0}
+#ctActivity>.panel{margin-top:16px}
+.ctTable{overflow:auto}
+.ctTable table{white-space:nowrap;width:100%;font-size:14px;border-collapse:collapse}
+.ctTable th,.ctTable td{text-align:left;padding:10px;border-bottom:1px solid var(--b)}
+@media(max-width:1080px){
+ .ctAgents{grid-template-columns:minmax(200px,1fr) minmax(0,2.6fr)}
+ .ct .panel{padding:15px}
+}
+@media(max-width:930px){
+ .ctAgents .ctTwo{grid-template-columns:100%}
+}
+@media(max-width:780px){
+ .ctAgents,.ctFlow,.ctWatch{grid-template-columns:100%}
+ .ctList{max-height:225px}
+ .ctVersion{flex-direction:column;align-items:start;gap:9px}
+ .ctVersion .row{max-width:100%}
+ .ctVersions{padding:15px}
+ .ctStats{grid-template-columns:1fr 1fr}
+ .ctScroll{min-height:210px;max-height:460px}
+ .ct #ctProperties{max-height:none}
+ .ctHeader label:has(#ctSteps){flex:auto}
+ .ct .ctBar{gap:4px}
+ .ctNode b{font-size:13px}
+}
+@media(max-width:530px){
+ .caTabs{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;width:100%;align-items:stretch}
+ .caTabs button{font-size:13px;padding:7px 4px}
+ .ctTwo{grid-template-columns:1fr}
+ .ct .dxTarget .row{gap:5px}
+ .ct .dxTarget button{min-height:40px;padding-inline:5px}
+ .ctVersion button{padding-inline:7px;font-size:13px}
+ .ctInset{padding:12px}
+ .ctWatch,.ctStats,.ctFlow,.ctAgents{gap:10px}
+ .ctHeader label,.ctHeader label:has(#ctName),.ctHeader label:has(#ctQuestion){flex:1 1 100%}
+ .ctStats .panel{padding:10px}
+ .ct .ctBar button{font-size:12px;padding:6px 7px}
+}
+@media(prefers-reduced-motion:reduce){.ctChart>div>div{transition:none}}

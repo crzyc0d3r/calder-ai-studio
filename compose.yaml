@@ -1,0 +1,46 @@
+x-app: &app
+  build: .
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,size=64m
+
+services:
+  workspace:
+    <<: *app
+    ports:
+      - "127.0.0.1:48850:48850"
+    volumes:
+      - cases:/data
+  broker:
+    <<: *app
+    profiles: [cluster]
+    depends_on:
+      workspace:
+        condition: service_healthy
+    network_mode: service:workspace
+    command: ["python", "-B", "-S", "-m", "calder.cluster", "broker", "--suite"]
+    environment:
+      CALDER_BROKER_TOKEN: "${CALDER_BROKER_TOKEN:-}"
+    volumes:
+      - cases:/data
+    healthcheck:
+      test: ["CMD", "python", "-B", "-S", "-m", "calder.cluster", "check"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+  worker:
+    <<: *app
+    profiles: [cluster]
+    depends_on:
+      broker:
+        condition: service_healthy
+    network_mode: service:workspace
+    command: ["python", "-B", "-S", "-m", "calder.cluster", "worker"]
+    environment:
+      CALDER_BROKER_TOKEN: "${CALDER_BROKER_TOKEN:-}"
+    healthcheck:
+      disable: true
+volumes:
+  cases:

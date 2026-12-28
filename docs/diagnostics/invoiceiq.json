@@ -1,0 +1,12 @@
+[
+  {
+    "question": "What is the total authorized purchase for PO 507?",
+    "expected": [
+      "PO"
+    ]
+  },
+  {
+    "question": "What is the total authorized purchase for PO 752?",
+    "expected": []
+  }
+]

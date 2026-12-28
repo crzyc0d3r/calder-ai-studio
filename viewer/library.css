@@ -1,0 +1,30 @@
+.lib-panel{display:grid;gap:14px;min-width:0;overflow-wrap:anywhere}
+.lib-panel .panel{display:flex;flex-direction:column;gap:14px;padding:20px;min-width:0}
+.lib-panel .row{flex-wrap:wrap}
+.lib-panel small,.lib-panel label{display:block;font-size:13px;color:var(--muted)}
+.lib-panel label{font-weight:550}
+.lib-panel input:not([type=checkbox]),.lib-panel select{display:block;width:100%;margin-top:4px}
+.lib-panel input[type=checkbox]{width:auto;vertical-align:middle;margin-right:8px}
+.lib-grid{display:grid;gap:18px;grid-template-columns:minmax(0,2fr) minmax(0,3fr);align-items:start}
+.lib-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-radius:16px;background:var(--pine);padding:17px;color:white}
+.lib-summary div{padding:0 18px;border-left:1px solid #ffffff36}
+.lib-summary div:first-child{border:0}
+.lib-summary b{font-size:27px;line-height:1.2;font-variant-numeric:tabular-nums}
+.lib-summary small{color:#d5eadb}
+.lib-notice{font-weight:550;color:var(--pine)}
+.lib-error{color:#a33919}
+.lib-list{max-height:360px;overflow:auto}
+.lib-list button{width:100%;border-top:1px solid var(--b);padding:14px 8px;justify-content:space-between;text-align:left;border-radius:0}
+.lib-list small{font-weight:400}
+.lib-panel em{font-style:normal;border-radius:8px;background:var(--pale);color:var(--pine);padding:4px 8px;white-space:nowrap;font:13px var(--mono)}
+.lib-panel form,.lib-edit,.lib-training,.lib-results article,.lib-recent{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.lib-panel .lib-search{grid-template-columns:minmax(0,1fr) auto;align-items:center}
+.lib-panel .lib-search input{margin:0}
+.lib-training,.lib-results article,.lib-recent{padding:16px 0;border-top:1px solid var(--b);margin-top:12px}
+.lib-results article:last-child{padding-bottom:0}
+.lib-training table{border-collapse:collapse;text-align:right;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+.lib-training :is(td,th){border-bottom:1px solid var(--b);padding:8px 4px;text-align:right}
+.lib-training :is(td,th):first-child{text-align:left}
+.lib-body{max-height:240px;overflow:auto;white-space:pre-wrap;font-size:14px}
+.lib-edit:empty,.lib-results:empty,.lib-correction:empty,.lib-notice:empty{display:none}
+@media(max-width:830px){.lib-grid{grid-template-columns:minmax(0,1fr)}.lib-summary{grid-template-columns:1fr 1fr;gap:12px;padding:14px}.lib-summary div{padding:0 5px;border:none}.lib-panel .panel{padding:14px}}

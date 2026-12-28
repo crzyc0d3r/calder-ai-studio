@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>InvoiceIQ | Three-way match</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="desk.css">
+<script defer src="desk.js"></script>
+<link rel="stylesheet" href="actions.css">
+<script defer src="agent.js"></script>
+</head>
+<body>
+<svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol viewBox="0 0 24 24" id="upload"><path d="M12 16V3m-5 5 5-5 5 5M4 14v6h16v-6"/></symbol>
+  <symbol viewBox="0 0 24 24" id="flag"><path d="M5 21V4c5-4 9 4 15 0v10c-6 4-10-4-15 0"/></symbol>
+  <symbol viewBox="0 0 24 24" id="ok"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></symbol>
+  <symbol viewBox="0 0 24 24" id="warn"><path d="M12 3 1.5 21h21ZM12 10v4m0 3v.1"/></symbol>
+  <symbol viewBox="0 0 24 24" id="box"><path d="m3 7 9-5 9 5v10l-9 5-9-5ZM3 7l9 5 9-5M12 12v10M8 4l9 5"/></symbol>
+  <symbol viewBox="0 0 24 24" id="file"><path d="M5 3h9l5 5v13H5zM14 3v5h5M9 12h6m-6 4h6"/></symbol>
+  <symbol viewBox="0 0 24 24" id="download"><path d="M12 3v13m-5-5 5 5 5-5M4 16v5h16v-5"/></symbol>
+</svg>
+<header class="bar">
+  <a href="../" class="logo" aria-label="InvoiceIQ, back to portfolio"><svg width="36" viewBox="0 0 40 40" aria-hidden="true"><path fill="#bfcfff" d="M2 2h26v29H2z"/><path fill="#2452ea" d="M9 8h20l9 9v21H9z"/><path fill="#96b1ff" d="M29 8v9h9z"/><path d="M15 16h9m-9 6h15m-15 6h4m3 2 3 3 7-8" fill="none" stroke="white" stroke-width="2.6"/></svg>Invoice<span>IQ</span></a>
+  <span class="crumb">Accounts payable</span>
+  <div id="appActions" class="invoiceiq" role="group" aria-label="Project actions">
+    <button id="moreActions" data-symbol="more" aria-expanded="false" aria-controls="appUtilities" aria-label="More actions" title="More actions"><span>More</span></button>
+    <div id="appUtilities">
+      <button id="activity" data-symbol="activity">Activity</button>
+      <button id="reset" data-symbol="reset">Reset demo</button>
+    </div>
+    <button data-agent data-symbol="ask" aria-label="Ask agent" aria-haspopup="dialog" title="Ask agent"><span>Ask agent</span></button>
+  </div>
+</header>
+<div id="error" role="alert" hidden></div>
+<section aria-label="Invoice inbox" class="inbox">
+  <div id="invoices"></div>
+  <button id="journal"><svg class="icon"><use href="#file"/></svg><span>Journal</span><strong id="posted"></strong></button>
+</section>
+<main>
+  <section class="desk" aria-label="Invoice preview">
+    <div class="tools">
+      <div class="filename"><svg class="icon"><use href="#file"/></svg><b id="source">Supplier invoice</b></div>
+      <div class="zoom"><button id="smaller" aria-label="Zoom out">−</button><output id="scale">100%</output><button id="larger" aria-label="Zoom in">+</button></div>
+      <button id="import"><svg class="icon"><use href="#upload"/></svg>Import invoice</button>
+    </div>
+    <div class="viewport" tabindex="0" aria-label="Scrollable supplier document">
+      <div class="sizing">
+        <article class="paper">
+          <div class="fold"></div>
+          <div class="letterhead">
+            <svg viewBox="0 0 76 76" aria-label="Bella Macchine monogram" role="img">
+              <g stroke="currentColor" fill="none"><circle cx="38" cy="38" r="36" stroke-width="2"/><circle cx="38" cy="38" r="32"/>
+                <path stroke-width="4" d="M20 53V22h9a8 8 0 0 1 0 16h-9 10a8 8 0 0 1 0 16H17M39 55V23l9 16 9-16v32"/>
+                <path d="M15 22h7m30 33h10M35 11h6M35 65h6" stroke-width="2"/>
+              </g>
+            </svg>
+            <div><strong>Bella Macchine</strong><span>Espresso equipment</span></div>
+          </div>
+          <div class="doc-title"><h1>Invoice</h1><span id="number"></span></div>
+          <div class="contact">
+            <div><small>Bill to</small><strong>Calder Coffee</strong><span>Equipment purchasing</span></div>
+            <dl><dt>Purchase order</dt><dd id="po">507</dd><dt>Currency</dt><dd>USD</dd></dl>
+          </div>
+          <table class="lines">
+            <thead><tr><th>Item</th><th>Qty</th><th>Unit price</th><th>Amount</th></tr></thead>
+            <tbody><tr><td id="item"></td>
+              <td><span id="quantity"></span></td><td><span id="price"></span></td><td id="amount"></td></tr></tbody>
+          </table>
+          <div class="balance"><span>Invoice total</span><strong id="total"></strong></div>
+          <div id="memo" hidden></div>
+          <div class="paper-foot"><span>Bella Macchine</span><span>Page 1 of 1</span></div>
+        </article>
+      </div>
+    </div>
+  </section>
+  <aside class="inspector" aria-label="Match inspector">
+    <div class="inspector-body">
+      <div class="top"><h2>Three-way match</h2><span id="status" role="status">Checking</span></div>
+      <section class="summary" aria-live="polite">
+        <div id="metric"></div>
+        <div class="segments" aria-hidden="true" id="segments"></div>
+        <p id="received"></p>
+      </section>
+      <table class="compare">
+        <caption>Order, receipt and vendor invoice comparison</caption>
+        <thead><tr><th>Check</th><th id="order-ref">PO 507</th><th>Received</th><th id="invoice-ref">Invoice</th><th aria-label="Match"></th></tr></thead>
+        <tbody id="checks"></tbody>
+      </table>
+      <div id="review-links"><button id="evidence"><svg class="icon"><use href="#file"/></svg>View order and receipts</button>
+        <button id="breakdown">Variance detail</button></div>
+      <div id="outcome"></div>
+    </div>
+    <div class="actions" id="actions"></div>
+    <footer><span>Sandbox journal</span></footer>
+  </aside>
+</main>
+<dialog id="sheet" aria-labelledby="dialog-name">
+  <div class="modal-title"><h2 id="dialog-name"></h2><button aria-label="Close" id="close">×</button></div>
+  <div id="body"></div>
+  <p id="problem" role="alert" hidden></p>
+</dialog>
+</body>
+</html>

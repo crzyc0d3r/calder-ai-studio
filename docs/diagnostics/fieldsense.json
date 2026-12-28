@@ -1,0 +1,12 @@
+[
+  {
+    "question": "Which valve kit fits Alto 2 revision A?",
+    "expected": [
+      "SB-41A"
+    ]
+  },
+  {
+    "question": "What revision is machine CC-07-9999?",
+    "expected": []
+  }
+]

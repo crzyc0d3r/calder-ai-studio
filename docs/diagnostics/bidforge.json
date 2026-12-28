@@ -1,0 +1,12 @@
+[
+  {
+    "question": "How long is the hands-on training session at each site before handover?",
+    "expected": [
+      "TRAIN"
+    ]
+  },
+  {
+    "question": "Who guarantees on-site service at Hotel 27?",
+    "expected": []
+  }
+]

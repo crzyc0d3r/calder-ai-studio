@@ -1,0 +1,107 @@
+/* Shared product header. Only the palette changes between workspaces. */
+#appActions {
+  --utility: #e9f2f5;
+  --hover: #ffffff16;
+  --rule: #ffffff40;
+  --accent: #64ecdb;
+  --on-accent: #092d38;
+  --focus: var(--accent);
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  position: relative;
+  z-index: 10;
+  container: actions / inline-size;
+}
+#appActions.bidforge { --accent: #efdfff; --on-accent: #421a48; --utility: #fcf4ff }
+#appActions.fieldsense { --accent: #ffce5d; --on-accent: #153938 }
+#appActions:is(.revenueguard,.invoiceiq) {
+  --utility: #364d54;
+  --hover: #1427360b;
+  --rule: #d8e1e4;
+  --accent: #09503e;
+  --on-accent: white;
+}
+#appActions.invoiceiq { --accent: #2452d8; --utility: #34405b }
+#appUtilities {display:flex; align-items:center; gap:4px}
+#appActions :is(a,button) {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  min-height: 40px;
+  gap: 8px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  color: var(--utility);
+  background: transparent;
+  font: 550 14px/1.35 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
+  letter-spacing: normal;
+  text-decoration: none;
+  white-space: nowrap;
+}
+#appActions svg {
+  display: block;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  stroke-width: 1.8;
+}
+#appActions a svg {color:var(--accent); width:20px; height:20px}
+#appActions :is(a,button:enabled):hover,
+#appActions [aria-expanded=true] {background:var(--hover)}
+#appActions :is(a,button):focus-visible {outline:2px solid var(--focus); outline-offset:2px}
+#appActions [data-agent] {
+  background: var(--accent);
+  color: var(--on-accent);
+  padding-inline: 16px;
+  font-weight: 650;
+}
+#appActions [data-agent]:enabled:hover {background:color-mix(in srgb,var(--accent),var(--on-accent) 9%)}
+#appActions .action-divider {height:22px; width:1px; margin:0 7px; background:var(--rule)}
+#appActions #moreActions {display:none}
+#appActions.compact #moreActions {display:inline-flex}
+#appActions.compact #appUtilities {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 9px);
+  width: min(225px, 90vw);
+  flex-direction: column;
+  border: 1px solid #d9e1e4;
+  background: white;
+  border-radius: 12px;
+  padding: 6px;
+  box-shadow: 0 10px 30px #091c3026;
+  --utility: #20333b;
+  --hover: #f0f5f6;
+  --focus: #11735e;
+  --accent: #12604d;
+}
+#appActions.compact #moreActions[aria-expanded=false] + #appUtilities {display:none}
+#appActions.compact #appUtilities :is(a,button) {
+  width:100%; justify-content:flex-start; min-height:44px; gap:12px; outline-offset:-2px
+}
+#appActions.compact .action-divider {width:calc(100% - 20px); height:1px; margin:0}
+@container actions (max-width:290px) {
+  #appActions #moreActions {padding:0; width:40px}
+  #moreActions span {display:none}
+  #appActions [data-agent] {padding-inline:11px}
+}
+@container actions (max-width:164px) {
+  #appActions [data-agent] {padding-inline:10px; font-size:13px}
+  #appActions [data-agent] svg {display:none}
+}
+@container actions (max-width:137px) {
+  #appActions [data-agent] {width:40px; padding:0}
+  #appActions [data-agent] svg {display:block}
+  #appActions [data-agent] span {display:none}
+}

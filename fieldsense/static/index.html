@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FieldSense | Meridian Hotel 07</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="field.css">
+<script defer src="plate.js"></script>
+<script defer src="field.js"></script>
+<link rel="stylesheet" href="actions.css">
+<script defer src="agent.js"></script>
+</head>
+<body>
+<header><div class="wrap">
+  <a class="brand" href="../" aria-label="FieldSense, back to portfolio">
+    <svg viewBox="0 0 40 40" width="36" fill="none" stroke="currentColor" stroke-width="4" aria-hidden="true"><path d="M3 16V4H15M25 4H37V16M37 24V36H25M15 36H3V24"/><path d="M12 29V12H29M12 20H25"/></svg>
+    FieldSense
+  </a>
+  <span class="division">Calder Coffee Service</span>
+  <div id="appActions" class="fieldsense" role="group" aria-label="Project actions">
+    <button id="moreActions" data-symbol="more" aria-expanded="false" aria-controls="appUtilities" aria-label="More actions" title="More actions"><span>More</span></button>
+    <div id="appUtilities">
+      <button id="history" data-symbol="activity">Activity</button>
+      <button id="reset" data-symbol="reset">Reset demo</button>
+    </div>
+    <button data-agent data-symbol="ask" aria-label="Ask agent" aria-haspopup="dialog" title="Ask agent"><span>Ask agent</span></button>
+  </div>
+</div></header>
+<main class="wrap">
+  <section aria-label="Service queue" id="queue"></section>
+  <div class="summary">
+    <div><h1 id="site">Meridian Hotel 07</h1><p id="place"></p></div>
+    <div class="phase" id="phase" aria-live="polite">Checking register</div>
+  </div>
+  <div id="error" role="alert" hidden></div>
+  <div class="workspace">
+    <section class="board" aria-label="Equipment inspection">
+      <div class="modes"><div><button id="machine" aria-pressed="true">Equipment</button><button id="part" aria-pressed="false">Valve detail</button></div><span id="revision"></span></div>
+      <svg class="drawing" viewBox="0 0 720 410" role="img" aria-labelledby="drawing-title">
+        <title id="drawing-title">Alto 2 with an inlet valve highlighted on the right panel</title>
+        <defs>
+          <linearGradient id="chrome" x2=".9" y2=".1"><stop stop-color="#709c99"/><stop offset=".14" stop-color="#eefff6"/><stop offset=".25" stop-color="#a4c3bc"/><stop offset=".49" stop-color="#6a9996"/><stop offset=".63" stop-color="#cce9df"/><stop offset="1" stop-color="#68918d"/></linearGradient>
+          <linearGradient id="metal" x2=".2" y2="1"><stop stop-color="#fffde6"/><stop offset=".48" stop-color="#f5b63b"/><stop offset="1" stop-color="#bc7216"/></linearGradient>
+          <pattern id="slots" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M0 9l10-8" stroke="#0b383c" stroke-width="3"/></pattern>
+          <pattern id="slats" width="9" height="12" patternUnits="userSpaceOnUse"><path d="M3 1v9" stroke="#132f31" stroke-width="2"/></pattern>
+          <g id="buttons">
+            <rect width="104" height="32" rx="6" fill="#163f43" stroke="#618987" stroke-width="2"/>
+            <path d="M12 10h8v7h-8zm20 0h8v7h-8zm20 0h8v7h-8zm20 0h8v7h-8z" fill="#d6ede4" stroke="none"/>
+            <path d="M10 23h12m8 0h12m8 0h12m8 0h12" stroke="#6dbfb4" stroke-width="2"/>
+            <circle cx="93" cy="16" r="4" fill="#ffc344"/>
+          </g>
+          <g id="group" stroke="#102e31" stroke-width="2">
+            <path d="M-36 0H36V12L27 26H-27L-36 12Z" fill="url(#chrome)"/>
+            <rect x="-26" y="24" width="52" height="14" rx="4" fill="url(#chrome)"/>
+            <path d="M-22 38H22L13 49H-13Z" fill="url(#chrome)"/>
+            <path d="M-10 58V49H10V58" fill="none" stroke="#a4c3bc" stroke-width="5"/>
+            <path d="M-9 29l-70 23" stroke="#799f97" stroke-width="10"/>
+            <path d="M-50 36l-70 22q-10 9 4 16l70-25z" fill="#153539" stroke="#79a39d"/>
+            <path d="M-114 65l60-19" stroke="#426865" stroke-width="4"/>
+          </g>
+          <g id="dial">
+            <circle r="26" fill="#23494a" stroke="#678482" stroke-width="3"/>
+            <circle r="21" fill="#e5f2e4"/>
+            <path d="M-16 8A18 18 0 1 1 16 8" fill="none" stroke-dasharray="1 4" stroke-width="4"/>
+            <path d="M-3 3L11-11" stroke="#bd4e20" stroke-width="3"/><circle r="3" fill="#123135"/>
+          </g>
+          <g id="ring" stroke-width="2.5">
+            <ellipse rx="23" ry="46" fill="url(#metal)" stroke="#fad578"/><ellipse rx="14" ry="32" fill="#144449" stroke="#986226"/>
+          </g>
+        </defs>
+        <g id="equipment">
+          <g stroke="#8eb7ac" fill="none" opacity=".67">
+            <path d="M79 358l401 45m-395-51v14m388 29v13M65 88v235m-8-226h16m-16 217h16"/>
+            <path d="M135 39l433 48m-500 237l421 47 123-74" stroke-dasharray="5 6"/>
+          </g>
+          <path d="M87 326l403 46 125-75-404-44z" fill="#072b30" opacity=".65"/>
+          <g stroke="#0c3437" stroke-width="2.6" stroke-linejoin="round">
+            <g transform="matrix(1 .11 0 1 101 84)">
+              <path d="M26 219v25h38v-25m258 0v25h38v-25" fill="url(#chrome)"/>
+              <path d="M26 240h38v7H26zm296 0h38v7h-38z" fill="#081f25"/>
+              <path d="M5 8l88-66h378l-85 66z" fill="#bed7ce"/>
+              <path d="M21-1l66-47h361L381-1z" fill="url(#slots)" stroke-width="1.5"/>
+              <path d="M31-7v-20l60-42h338v16M88-50v-19M358-4v-17l66-47" fill="none" stroke="#bad6c9" stroke-width="6"/>
+              <path d="M77 18H391V193H17Z" fill="#0a2c30"/>
+              <path d="M66 71H366V158H64Z" fill="#285053" stroke="#66938c"/>
+              <path d="M66 136H366M66 144H366" stroke="#62938e"/>
+              <path d="M4 199l58-43h324v45z" fill="#aec6bc"/>
+              <path d="M29 194l45-33h294v33z" fill="url(#slots)" stroke-width="1"/>
+              <path d="M1 197h386v28H9q-8 0-8-9z" fill="url(#chrome)"/>
+              <path d="M6 201h375" stroke="#e2f2e4" stroke-width="3"/>
+              <path d="M385 7l90-65V153l-90 72z" fill="#5e8987"/>
+              <path d="M396 15l70-51V146l-70 56z" fill="#366568" stroke="#a0c6ba"/>
+              <path d="M408 27l44-31m-44 42l44-31m-44 42l44-31m-44 42l44-31m-44 42l44-31" stroke-linecap="round" stroke-width="6"/>
+              <path d="M3 8H385V88H3Z" fill="#c1d0c4"/>
+              <rect x="0" y="0" width="389" height="82" rx="13" fill="url(#chrome)"/>
+              <path d="M14 5H377M14 75H377" stroke="#d2e9de" stroke-width="3"/>
+              <use href="#buttons" x="59" y="22"/><use href="#buttons" x="228" y="22"/>
+              <use href="#dial" x="196" y="37"/>
+              <g fill="#102f33" stroke="#87a79e" stroke-width="4">
+                <circle cx="28" cy="38" r="19"/><circle cx="360" cy="38" r="19"/>
+              </g>
+              <path d="M29 38l-5-13m336 13l7-13" stroke="#ffc750" stroke-width="4"/>
+              <path d="M43 83v19l-26 22v21m333-62v25l21 30v30" stroke="#a0bbb0" stroke-width="8" fill="none"/>
+              <path d="M17 120v23m354-8v20" stroke="#102f33" stroke-width="12"/>
+              <use href="#group" x="112" y="83"/><use href="#group" x="278" y="83"/>
+              <path d="M182 84h28v20h-28z" fill="url(#chrome)"/>
+              <text x="194" y="214" stroke="none" font-size="13" text-anchor="middle" font-weight="700" letter-spacing="4" fill="#103637">CALDER</text>
+              <g transform="translate(430 113) skewY(-32)">
+                <rect x="-23" y="-27" width="46" height="54" rx="3" fill="#203f41" stroke="#f5bf47" stroke-dasharray="5 4"/>
+                <path d="M-8-19H9V18H-8Z" fill="url(#metal)"/>
+                <rect x="-15" y="-12" width="30" height="24" rx="4" fill="url(#metal)"/>
+                <circle r="8" fill="#543818" stroke="#ffd881"/>
+              </g>
+            </g>
+          </g>
+          <g fill="none" stroke="#ffc748" stroke-width="2"><circle cx="531" cy="244" r="43"/><path d="M563 215l64-70h67"/></g>
+          <g fill="#ffcf67" text-anchor="end"><text id="callout" x="694" y="115" font-weight="700" font-size="23"></text><text x="694" y="136" font-size="17">Inlet valve</text></g>
+        </g>
+        <g id="exploded" display="none">
+          <path d="M37 204H685" stroke="#83b6a8" stroke-width="2" stroke-dasharray="8 5"/>
+          <g transform="translate(73 204)" stroke="#0c3437" stroke-width="3">
+            <path d="M0-28H74V28H0Z" fill="url(#chrome)"/><ellipse rx="12" ry="28" fill="#184447" stroke="#bdd6cb"/>
+            <path d="M27-44H76L98-25V23L76 44H27L51 23V-23Z" fill="url(#chrome)"/>
+            <use href="#ring" x="157"/>
+            <path d="M239-61H345L382-36V36L345 61H239Z" fill="url(#metal)"/>
+            <path d="M272-44V-98H331V-44" fill="url(#metal)"/>
+            <ellipse cx="301" cy="-98" rx="30" ry="12" fill="#7e561b" stroke="#ffc748"/>
+            <ellipse cx="239" rx="33" ry="61" fill="url(#metal)"/>
+            <ellipse cx="239" rx="20" ry="45" fill="#274944"/>
+            <path d="M345-61L315-36V36L345 61M315-36H382M315 36H382" fill="none"/>
+            <use href="#ring" x="435"/>
+            <path d="M510-32H576V32H510Z" fill="url(#chrome)"/>
+            <ellipse cx="510" rx="17" ry="32" fill="#284c4d" stroke="#eff7ee"/>
+            <path d="M537-31v62m9-62v62m9-62v62m9-62v62" stroke="#345d57" stroke-width="4"/>
+          </g>
+          <path d="M124 155V93H63M230 257v51h-97m272-29v47h69M578 158V93h80" fill="none" stroke="#a5cdc1" stroke-width="2"/>
+          <g font-size="20" fill="#ffcf67"><text x="63" y="80" id="fit"></text><text x="133" y="335">Seal</text><text x="474" y="352" text-anchor="end">Valve body</text><text x="658" y="80" text-anchor="end">Coupling</text></g>
+        </g>
+      </svg>
+      <div class="plate"><div><small>Registered serial</small><strong id="serial"></strong></div>
+        <button id="photo">Read photo</button>
+        <button id="scan"><svg viewBox="0 0 24 24"><path d="M3 8V3h5m8 0h5v5M3 16v5h5m8 0h5v-5M7 8v8m4-8v8m3-8v8m3-8v8"/></svg><span>Scan replacement</span></button>
+      </div>
+    </section>
+    <section class="work" aria-label="Service ticket and dispatch">
+      <div id="details"></div>
+      <div id="controls"></div>
+    </section>
+  </div>
+  <section id="records" aria-label="Service records"></section>
+  <footer><span>Field service sandbox <i></i> Synthetic work orders</span></footer>
+</main>
+<dialog id="sheet" aria-labelledby="sheet-title"><div class="sheet-head"><h2 id="sheet-title"></h2><button id="close" aria-label="Close dialog">×</button></div><div id="sheet-content"></div></dialog>
+</body>
+</html>

@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 865" role="img" aria-labelledby="title desc">
+<title id="title">FieldSense dispatch and sign-off</title>
+<desc id="desc">A photo or sample serial identifies the machine. Service bulletins and local stock guide dispatch. A missing part blocks dispatch until a matched transfer arrives. The visit ends with a service note and a flow test.</desc>
+<defs>
+  <marker id="mint" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path fill="#57e3cb" d="M0 0l10 5-10 5z"/></marker>
+  <marker id="blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path fill="#8eb7ff" d="M0 0l10 5-10 5z"/></marker>
+  <marker id="gray" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path fill="#c3d6ea" d="M0 0l10 5-10 5z"/></marker>
+  <marker id="apricot" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path fill="#ffac73" d="M0 0l10 5-10 5z"/></marker>
+  <style>
+    text{font-family:"Segoe UI",Arial,sans-serif;text-anchor:middle;fill:#c7d6e7;font-size:20px}
+    .node{font-size:24px;font-weight:700;fill:#f1f6ff}.label{font-size:27px;font-weight:700}
+    .teal{fill:#57e3cb}.sky{fill:#8eb7ff}.orange{fill:#ffac73}
+    .solid{fill:#102035;font-size:22px;font-weight:700}
+    .line{fill:none;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+  </style>
+</defs>
+<rect x="1" y="1" width="958" height="863" rx="24" fill="#101b2a" stroke="#30435a" stroke-width="2"/>
+<rect x="275" y="24" width="410" height="60" rx="30" fill="#dbe8f9"/>
+<path d="M308 45v19m5-19v19m10-19v19m8-19v19m10-19v19" stroke="#188d84" stroke-width="3"/>
+<path d="M319 45v19m17-19v19" stroke="#188d84" stroke-width="5"/>
+<text class="solid" x="504" y="62">Meridian Hotel 07 · E14</text>
+<g class="line">
+  <path d="M447 84v7q0 15-15 15H264q-15 0-15 15v9" stroke="#57e3cb" marker-end="url(#mint)"/>
+  <path d="M513 84v7q0 15 15 15h168q15 0 15 15v9" stroke="#8eb7ff" marker-end="url(#blue)"/>
+</g>
+<text class="label teal" x="249" y="162">Read the nameplate</text>
+<text x="249" y="191">Match the serial to the site register</text>
+<text class="label sky" x="711" y="162">Check the bulletin</text>
+<text x="711" y="191">Find the inlet kit for this revision</text>
+<g transform="translate(145 210)" stroke="#57e3cb" fill="#123533" stroke-width="2">
+  <rect width="208" height="84" rx="12"/>
+  <rect x="12" y="10" width="184" height="37" rx="7" fill="#18514b"/>
+  <circle cx="104" cy="28" r="14"/><path d="M104 28l7-5M27 24h13m6 0h12m6 0h12m57 0h12m6 0h12m6 0h12M32 34h37m69 0h37M18 73h172M25 47v14m158-14v14"/>
+  <path d="M50 47h25l-5 9H56Zm82 0h25l-5 9h-14zM62 56l-22 8m104-8-22 8"/>
+</g>
+<g transform="translate(711 252)" stroke="#8eb7ff" stroke-width="2" fill="#1b3356">
+  <path d="M-127 0h254" stroke-dasharray="4 6"/>
+  <rect x="-120" y="-13" width="39" height="26" rx="5"/><ellipse cx="-56" rx="8" ry="22"/>
+  <path d="M-28-20h18v-20h22v20h19v40h-59z"/><circle r="12" fill="#304f7e"/>
+  <ellipse cx="58" rx="8" ry="22"/><rect x="84" y="-13" width="39" height="26" rx="5"/>
+  <path d="M91-13v26m7-26v26m7-26v26m7-26v26"/>
+</g>
+<rect x="61" y="316" width="376" height="76" rx="14" fill="#113634" stroke="#2d8f7e"/>
+<text class="node" x="249" y="347">Serial CC-07-2271</text><text x="249" y="375">Replacement machine · Revision B</text>
+<rect x="523" y="316" width="376" height="76" rx="14" fill="#192e50" stroke="#4c78ac"/>
+<text class="node" x="711" y="347">Kit B · VP-18</text><text x="711" y="375">18 mm inlet · Bulletin 41, page 3</text>
+<g class="line">
+  <path d="M249 392v70q0 17 17 17h36" stroke="#57e3cb" marker-end="url(#mint)"/>
+  <path d="M711 392v70q0 17-17 17h-36" stroke="#8eb7ff" marker-end="url(#blue)"/>
+</g>
+<rect x="307" y="435" width="346" height="88" rx="17" fill="#203147" stroke="#8ba5bf" stroke-width="2"/>
+<text class="node" x="480" y="472">Check depot stock</text><text x="480" y="502">Is a matching kit available?</text>
+<g class="line">
+  <path d="M430 523v9q0 18-18 18H267q-18 0-18 18v16" stroke="#ffac73" stroke-dasharray="8 8" marker-end="url(#apricot)"/>
+  <path d="M530 523v9q0 18 18 18h145q18 0 18 18v16" stroke="#c3d6ea" marker-end="url(#gray)"/>
+</g>
+<text class="label orange" x="249" y="617">Hold the visit</text>
+<text x="249" y="649">Request a transfer from stores.</text>
+<text x="249" y="677">Match the received part to VP-18.</text>
+<path d="M249 700v34q0 20-20 20H54q-20 0-20-20V535q0-20 20-20h229q17 0 17-17" class="line" stroke="#ffac73" stroke-dasharray="8 8" marker-end="url(#apricot)"/>
+<text class="orange" x="149" y="790">Recheck on receipt</text>
+<text class="label" x="711" y="617" style="fill:#f1f6ff">Approve dispatch</text>
+<text x="711" y="649">Reserve one kit and a time slot</text>
+<text x="711" y="677">with a qualified technician.</text>
+<path d="M711 698v32" class="line" stroke="#c3d6ea" marker-end="url(#gray)"/>
+<rect x="497" y="739" width="428" height="58" rx="29" fill="#dbe8f9"/>
+<text x="711" y="776" class="solid">Sign the service note and test</text>
+<text x="711" y="830">Close on success or escalate a failure</text>
+</svg>

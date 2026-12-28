@@ -1,0 +1,99 @@
+{
+  "result": {
+    "instruction": "Pick one Alto from 4 available."
+  },
+  "spans": [
+    {
+      "id": "1",
+      "parents": [],
+      "name": "Read order",
+      "kind": "tool",
+      "inputs": "PO-507",
+      "outputs": "Alto",
+      "attempts": 1,
+      "start_ms": 0.0161,
+      "ms": 0.017
+    },
+    {
+      "id": "2.machine",
+      "parents": [
+        "1"
+      ],
+      "name": "Identify item",
+      "kind": "tool",
+      "inputs": "Alto",
+      "outputs": "Alto",
+      "attempts": 1,
+      "start_ms": 3.0059,
+      "ms": 0.0215
+    },
+    {
+      "id": "2.available",
+      "parents": [
+        "1"
+      ],
+      "name": "Check depot",
+      "kind": "tool",
+      "inputs": "Alto",
+      "outputs": 4,
+      "attempts": 1,
+      "start_ms": 3.139,
+      "ms": 0.0257
+    },
+    {
+      "id": "3.route",
+      "parents": [
+        "2.machine",
+        "2.available"
+      ],
+      "name": "Allocate",
+      "kind": "route",
+      "inputs": {
+        "machine": "Alto",
+        "available": 4
+      },
+      "outputs": {
+        "selected": "ready",
+        "choices": [
+          "ready",
+          "hold"
+        ]
+      },
+      "attempts": 1,
+      "start_ms": 3.3355,
+      "ms": 0.0334
+    },
+    {
+      "id": "3.path:ready",
+      "parents": [
+        "3.route"
+      ],
+      "name": "Pick list",
+      "kind": "prompt",
+      "inputs": {
+        "machine": "Alto",
+        "available": 4
+      },
+      "outputs": "Pick one Alto from 4 available.",
+      "attempts": 1,
+      "start_ms": 3.3734,
+      "ms": 0.0128
+    },
+    {
+      "id": "4",
+      "parents": [
+        "3.path:ready"
+      ],
+      "name": "Pack result",
+      "kind": "parser",
+      "inputs": "Pick one Alto from 4 available.",
+      "outputs": {
+        "instruction": "Pick one Alto from 4 available."
+      },
+      "attempts": 1,
+      "start_ms": 3.389,
+      "ms": 0.0087
+    }
+  ],
+  "duration": 3.4002
+}

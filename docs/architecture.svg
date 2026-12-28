@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="682" viewBox="0 0 1000 682" role="img" aria-labelledby="title desc">
+  <title id="title">Meridian Hotels rollout from contract award to two independent accounting decisions</title>
+  <desc id="desc">BidForge awards M-24. SupplyPilot delivers two machines. FieldSense verifies work order 811, allowing RevenueGuard to collect $1,200 for Hotel 11. In parallel, InvoiceIQ needs both supplier receipts before posting a balanced $42,000 entry. Moving stock between hotels cannot release the supplier hold.</desc>
+  <defs>
+    <marker id="mint" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path fill="#51e1cb" d="M0 0 10 5 0 10Z"/></marker>
+    <marker id="sky" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path fill="#91b5ff" d="M0 0 10 5 0 10Z"/></marker>
+    <style>
+      text{font-family:Arial,Helvetica,sans-serif;fill:#c4d4e7;font-size:18px}
+      .head{fill:#eef5ff;font-weight:bold;font-size:23px}
+      .center{text-anchor:middle}
+      .flow{fill:none;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+      .left{fill:#52e1cb}.right{fill:#91b5ff}
+      .money{font-size:28px;font-weight:bold;fill:#eef5ff}
+      .icon{fill:none;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+    </style>
+  </defs>
+  <rect x="1" y="1" width="998" height="680" rx="24" fill="#101c2b" stroke="#30445c" stroke-width="2"/>
+  <rect x="255" y="26" width="490" height="72" rx="36" fill="#d9e8fb"/>
+  <g class="icon" stroke="#155757" transform="translate(296 43)">
+    <path d="M0 0h21l9 9v29H0ZM20 1v10h9M7 17h15M7 23h8m1 6 4 4 12-13"/>
+  </g>
+  <text x="348" y="56" style="font-size:23px;font-weight:bold;fill:#102239">BidForge</text>
+  <text x="348" y="80" style="fill:#25415e">Award contract M-24 for 12 hotels</text>
+  <g class="flow">
+    <path d="M435 98v10q0 14-14 14H276q-22 0-22 20v10" stroke="#51e1cb" marker-end="url(#mint)"/>
+    <path d="M565 98v10q0 14 14 14h145q22 0 22 20v10" stroke="#91b5ff" marker-end="url(#sky)"/>
+  </g>
+  <g class="center">
+    <text class="head left" x="254" y="181">Customer installation</text>
+    <text class="head right" x="746" y="181">Supplier invoice</text>
+  </g>
+  <rect x="34" y="202" width="440" height="100" rx="15" fill="#103632" stroke="#2c8b7b" stroke-width="1.5"/>
+  <g class="icon" stroke="#51e1cb" transform="translate(60 229)">
+    <path d="M5 39Q-5 19 19 24T40 5" stroke-dasharray="4 5"/>
+    <circle cx="5" cy="39" r="5"/><circle cx="40" cy="5" r="5"/><circle cx="19" cy="24" r="4"/>
+  </g>
+  <text x="130" y="234" class="head">SupplyPilot</text>
+  <text x="130" y="260">Dispatch SJ-247 on the $185 route.</text>
+  <text x="130" y="284">Deliver to Hotels 11 and 12.</text>
+  <path class="flow" d="M254 303v36" stroke="#51e1cb" marker-end="url(#mint)"/>
+  <rect x="34" y="346" width="440" height="100" rx="15" fill="#103632" stroke="#2c8b7b" stroke-width="1.5"/>
+  <g class="icon" stroke="#51e1cb" transform="translate(60 375)">
+    <circle cx="22" cy="20" r="20"/><path d="m12 20 7 7 14-15"/>
+  </g>
+  <text x="130" y="378" class="head">FieldSense</text>
+  <text x="130" y="404">Test the machine and train staff.</text>
+  <text x="130" y="428">Record acceptance for WO-811.</text>
+  <path class="flow" d="M254 447v36" stroke="#51e1cb" marker-end="url(#mint)"/>
+  <rect x="526" y="202" width="440" height="244" rx="15" fill="#182e4c" stroke="#496da1" stroke-width="1.5"/>
+  <g class="center">
+    <text class="head" x="746" y="237">InvoiceIQ</text>
+    <text x="746" y="265">PO 507 starts with 10 of 12 units received.</text>
+    <text x="746" y="290" style="fill:#ffb27a;font-weight:bold">$7,000 on hold</text>
+    <g transform="translate(571 307)">
+      <path stroke="#8db2ff" stroke-width="17" stroke-dasharray="23 7" d="M0 9h300"/>
+      <path stroke="#ffb27a" stroke-width="17" stroke-dasharray="23 7" d="M300 9h60"/>
+    </g>
+    <text x="746" y="359">Match supplier receipts</text>
+    <text x="746" y="384" style="fill:#d9e8fb;font-weight:bold">GR-202 + GR-203</text>
+    <text x="746" y="421">Each receipt releases $3,500.</text>
+  </g>
+  <path class="flow" d="M746 447v36" stroke="#91b5ff" marker-end="url(#sky)"/>
+  <rect x="34" y="490" width="440" height="111" rx="15" fill="#103632" stroke="#2c8b7b" stroke-width="1.5"/>
+  <rect x="526" y="490" width="440" height="111" rx="15" fill="#182e4c" stroke="#496da1" stroke-width="1.5"/>
+  <g class="center">
+    <text class="left head" x="254" y="521">RevenueGuard</text>
+    <text x="254" y="556" class="money">$1,200 collected</text>
+    <text x="254" y="582">Hotel 11 installation fee</text>
+    <text class="right head" x="746" y="521">Journal entry JE-507</text>
+    <text x="746" y="556" class="money">$42,000 posted</text>
+    <text x="746" y="582">Debit equipment · Credit payables</text>
+    <path d="M50 625h900" stroke="#35465e"/>
+    <text x="500" y="657">An internal stock transfer cannot release the supplier hold.</text>
+  </g>
+</svg>

@@ -1,0 +1,58 @@
+.ops-shell{overflow-wrap:anywhere}
+.ops-login,.ops-job,.ops-log,.ops-row,.ops-identity,.ops-readout{display:flex;align-items:center;gap:14px}
+.ops-login,.ops-log,.ops-job,.ops-readout{justify-content:space-between}
+.ops-login{flex-wrap:wrap;margin:5px 0 18px}
+.ops-shell small{display:block;font-size:13px;margin-top:3px}
+.ops-help{margin:0;border:0;padding:0;max-width:480px}
+.ops-help code,.ops-boot code{display:block;color:#114039;font:13px/1.6 var(--mono)}
+.ops-readout{border-radius:15px;background:#113b35;color:white;flex-wrap:wrap;padding:24px 30px 25px;gap:19px}
+.ops-readout>div{padding-right:15px}
+.ops-readout span,.ops-readout small{color:#bfdbd1;font-size:14px}
+.ops-readout strong{display:block;font-size:28px;font-weight:620;letter-spacing:-.04em;line-height:1.3;font-variant-numeric:tabular-nums}
+.ops-readout strong small{display:inline;font-weight:400;letter-spacing:0}
+.ops-identity h2{font-size:22px}
+.ops-signal{width:15px;height:15px;border-radius:50%;background:#b5f197;box-shadow:0 0 0 6px #c6fdb821;flex:none;margin:0 5px 0 3px}
+.ops-signal.ops-idle{background:#ffd298;box-shadow:0 0 0 6px #f8ae6226}
+.ops-boot{margin:14px 0;background:#fef2df;padding:14px 18px;border-radius:10px;font-size:14px}
+.ops-shell .ops-hint{margin-top:8px}
+.ops-stack,.ops-split{display:grid;align-items:start;gap:20px;min-width:0}
+.ops-split{grid-template-columns:minmax(0,1.62fr) minmax(0,1fr);margin-top:20px}
+.ops-shell label{display:flex;gap:5px;font-size:14px;font-weight:600;flex-direction:column;min-width:0}
+.ops-shell label input,.ops-shell label select,.ops-shell label textarea{font-weight:400;max-width:100%}
+.ops-row{align-items:end;flex-wrap:wrap;margin-top:13px}
+.ops-row label{flex:1 1 116px}
+.ops-row button{min-height:41px}
+.ops-job,.ops-log{padding:14px 0;border-top:1px solid var(--b);font-size:14px}
+.ops-job>div:first-child{flex:1;min-width:0}
+.ops-job button[data-job]:not(.line){padding:0;text-align:left;color:var(--pine);font-size:15px;justify-content:start}
+.ops-log>small{flex:none;text-align:right}
+.ops-log{align-items:start}
+#opsLog{max-height:450px;overflow:auto;scrollbar-gutter:stable}
+#opsLog .ops-log:last-child{padding-bottom:0}
+.ops-state{font-size:13px;font-weight:600;color:#49655d}
+.ops-state.queued{color:#995012}
+.ops-state.running{color:#235daf}
+.ops-state.completed{color:#107050}
+.ops-state.failed,#opsPurge{color:#982f17}
+#opsNotice:not(:empty){margin:13px 0;color:var(--pine);font-weight:600}
+#opsJobs:not(:empty){margin-top:18px}
+.ops-empty,.ops-result{background:#f3f7f4;padding:16px;border-radius:9px;color:var(--muted);font-size:14px}
+.ops-result{color:var(--ink)}
+.ops-result p{white-space:pre-wrap}
+#opsDelete,#opsRecords{font-size:14px}
+#opsDelete .split{padding:2px 0}
+.ops-fleet{max-height:265px;overflow:auto}
+.ops-fleet>div{display:flex;align-items:center;gap:10px;border-top:1px solid var(--b);padding:11px 0;font-size:13px;flex-wrap:wrap;font-variant-numeric:tabular-nums}
+.ops-fleet time{margin-left:auto;color:var(--muted)}
+.ops-transport{background:#e1f3e9;color:#155742;border-radius:6px;padding:3px 8px;font-weight:600}
+.ops-transport.broker{background:#e5effd;color:#285199}
+.ops-mcp,.ops-mcp form,.ops-mcp details,.ops-stack>.panel{min-width:0}
+.ops-mcp form,.ops-mcp pre,#opsTools:not(:empty),#opsResponse:not(:empty){margin-top:14px}
+.ops-mcp textarea,.ops-mcp code,.ops-mcp pre,.ops-fleet code{font:13px/1.6 var(--mono);overflow-wrap:anywhere}
+.ops-mcp textarea{white-space:pre-wrap;width:100%}
+.ops-mcp pre{white-space:pre-wrap;color:#d6f7ed;background:#153b37;max-height:280px;overflow:auto;padding:15px;border-radius:9px}
+.ops-mcp details{margin-bottom:12px}
+.ops-mcp #opsDescription{margin-top:9px}
+.ops-mcp #opsInvoke{margin-top:12px}
+@media(max-width:1000px){.ops-split{grid-template-columns:1fr}.ops-readout{justify-content:start;gap:24px}}
+@media(max-width:620px){.ops-identity{width:100%}.ops-readout{padding:20px;gap:16px}.ops-readout>div{padding:0}.ops-readout>div:not(.ops-identity){min-width:37%}.ops-row{gap:9px}.ops-row button{width:100%}.ops-job,.ops-log{flex-wrap:wrap;gap:8px}.ops-job>div:first-child{flex-basis:100%}.ops-stack,.ops-split{gap:12px}.ops-login{gap:8px}.ops-shell .space{padding:17px}}
