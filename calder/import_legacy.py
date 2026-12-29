@@ -1,6 +1,7 @@
 """One-way, verified import of a stopped Calder installation into a fresh schema."""
 import argparse
 from collections import Counter
+from datetime import datetime, timezone
 from contextlib import closing
 from hashlib import sha256
 import json
@@ -28,6 +29,8 @@ def _fingerprint(row, names):
             coords = json.loads(value)
             value = struct.pack(f"<{len(coords)}f", *coords)
         data = value if isinstance(value, bytes) else repr(value).encode()
+        if isinstance(value, datetime):
+            data = value.astimezone(timezone.utc).isoformat().encode()
         digest.update(len(data).to_bytes(8, "big"))
         digest.update(data)
     return digest.digest()
@@ -50,7 +53,8 @@ def _copy(source, target, table, groups):
     columns = [r[1] for r in source.execute(f'PRAGMA table_info("{table}")')]
     expected = [r[0] for r in target.execute(
         """SELECT column_name FROM information_schema.columns
-           WHERE table_schema=current_schema() AND table_name=%s ORDER BY ordinal_position""", (table,))]
+           WHERE table_schema=current_schema() AND table_name=%s
+             AND is_generated='NEVER' ORDER BY ordinal_position""", (table,))]
     sequenced = table in {"ops_jobs", "hotel_proposals"}
     if (columns + (["seq"] if sequenced else [])) != expected:
         raise ValueError(f"Unexpected legacy columns in {table}. Import cancelled.")
@@ -71,6 +75,9 @@ def _copy(source, target, table, groups):
                 values.append(next_sequence)
                 next_sequence += 1
             for i, column in enumerate(columns):
+                if column == "created" and table in {"calder_activity", "calder_usage"}:
+                    stamp = datetime.fromisoformat(values[i])
+                    values[i] = (stamp if stamp.tzinfo else stamp.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
                 if column == "vector":
                     values[i] = _vector(values[i])
                 if column == "owner" and table.startswith("hotel_") and str(values[i]).startswith("org:"):
@@ -122,7 +129,7 @@ def transfer(path, schema, *, apply=False, account_source=None, account_schema=N
             available = [r[0] for r in db.execute(
                 """SELECT tablename FROM pg_tables WHERE schemaname=current_schema()
                    AND tablename <> 'schema_migrations' ORDER BY tablename""")]
-            if set(tables) - set(available):
+            if set(tables) - (set(available) - {'usage_identity', 'activity_identity'}):
                 raise ValueError("Unrecognized source tables. No records imported.")
             # Prevent a concurrent first write between the empty check and verification.
             db.execute(sql.SQL("LOCK TABLE {} IN SHARE ROW EXCLUSIVE MODE").format(

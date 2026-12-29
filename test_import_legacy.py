@@ -44,6 +44,21 @@ class ImportTests(unittest.TestCase):
             self.assertEqual(next_id, (28,))
         self.assertEqual(hashlib.sha256(self.path.read_bytes()).digest(), before)
 
+    def test_import_converts_local_and_naive_telemetry_to_utc(self):
+        with closing(sqlite3.connect(self.path)) as src, src:
+            src.executescript("""
+                CREATE TABLE calder_activity(owner TEXT, project TEXT, id TEXT, created TEXT,
+                    engine TEXT, status TEXT, ms REAL, events INTEGER, first_ms REAL, reason TEXT);
+                INSERT INTO calder_activity(owner,project,id,created) VALUES
+                    ('user','bidforge','a','2026-01-01T01:10:00+02:00'),
+                    ('user','bidforge','b','2026-01-01T01:10:00');
+            """)
+        transfer(self.path, self.schema, apply=True)
+        with storage.connect(self.schema) as db:
+            rows = db.execute("SELECT created FROM calder_activity ORDER BY id")
+            self.assertEqual([row[0].isoformat() for row in rows],
+                             ["2025-12-31T23:10:00+00:00", "2026-01-01T01:10:00+00:00"])
+
     def test_unrecognized_columns_roll_back_preceding_inserts(self):
         with closing(sqlite3.connect(self.path)) as src:
             src.execute("ALTER TABLE ops_audit ADD COLUMN unexpected TEXT")

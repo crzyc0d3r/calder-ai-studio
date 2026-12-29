@@ -1,4 +1,4 @@
-"""Immutable source revisions, pgvector exact and multi-probe vector search, online ranking."""
+"""Immutable source revisions, exact and indexed vector search, online ranking."""
 from collections import defaultdict
 from datetime import datetime, timezone
 from functools import lru_cache
@@ -10,12 +10,47 @@ import re
 from secrets import token_hex
 from struct import pack, unpack
 
+from psycopg import sql
 from psycopg.rows import dict_row
 
 from . import evidence, learning, operations, storage
 from .evaluation import tokens
 
 OFFLINE = "signed-subword-384-v1"
+SEARCH_MODES = ("exact", "lsh", "hnsw", "diskann")
+INDEX_DIMS = (384, 768)
+
+
+def default_mode():
+    mode = storage._get("CALDER_LIBRARY_SEARCH", "exact")
+    if mode not in SEARCH_MODES:
+        raise ValueError("Set CALDER_LIBRARY_SEARCH to exact, lsh, hnsw or diskann.")
+    return mode
+
+
+def _ann_query(mode, dimensions):
+    """Use the expression indexed by the requested access method, in ascending distance order."""
+    if dimensions not in INDEX_DIMS:
+        raise ValueError("Indexed search supports 384 or 768 dimensions. Choose Exact or LSH for this model.")
+    size = sql.Literal(dimensions)
+    if mode == "hnsw":
+        field = sql.SQL("v.vector::vector({})").format(size)
+    elif mode == "diskann":
+        field = sql.Identifier("v", f"disk_{dimensions}")
+    else:
+        raise ValueError("Select HNSW or DiskANN.")
+    # Test membership before LIMIT. Revisions and access policies may select
+    # only a handful of the vectors sharing an index with other workspaces.
+    return sql.SQL("""
+        SELECT v.key FROM library_vectors v
+        WHERE v.owner=%s AND v.project=%s AND v.model=%s AND vector_dims(v.vector)={}
+          AND (v.key IN (
+              SELECT c.key FROM library_chunks c
+              JOIN unnest(%s::text[], %s::bigint[]) AS active(id,rev) USING(id,rev)
+              WHERE c.owner=%s AND c.project=%s
+          )) IS TRUE
+        ORDER BY {} <#> %s::vector LIMIT %s
+    """).format(size, field)
 
 
 def _now():
@@ -131,7 +166,7 @@ class Index:
         recent = self._records("""SELECT r.id,r.rating,r.correction,r.note,r.created,q.question
             FROM library_reviews r JOIN library_queries q ON q.id=r.query
             WHERE r.scope=%s ORDER BY r.generation DESC LIMIT 5""",(self.policy,))
-        return dict(docs=heads,chunks=sum(h["chunks"] for h in heads),training=summary,
+        return dict(docs=heads,default_mode=default_mode(),chunks=sum(h["chunks"] for h in heads),training=summary,
                     recent=recent,editable=operations.allow(self.owner,"edit"),
                     neural=evidence.capabilities()["neural"] if operations.allow(self.owner,"model") else "")
 
@@ -220,7 +255,7 @@ class Index:
         epoch = self.db.execute("SELECT COALESCE(MAX(epoch),0)+1 FROM library_docs WHERE owner=%s AND project=%s",
                                 self.scope).fetchone()[0]
         for (engine,code),values in packed.items():
-            self.db.execute("""INSERT INTO library_vectors VALUES(%s,%s,%s,%s,%s::vector)
+            self.db.execute("""INSERT INTO library_vectors(owner,project,model,key,vector) VALUES(%s,%s,%s,%s,%s::vector)
                             ON CONFLICT DO NOTHING""",
                             (*self.scope,engine,code,json.dumps(values,allow_nan=False)))
         for (engine,code),keys in signatures.items():
@@ -272,9 +307,42 @@ class Index:
             starts[key].append(start)
         return starts
 
-    def search(self,question,neural=False,limit=8,record=True,mode="exact"):
-        if mode not in ("exact","lsh"):
-            raise ValueError("Select exact or lsh search.")
+    def _nearest(self, heads, engine, query, limit, mode):
+        query_sql = _ann_query(mode, len(query))
+        active = ([h["id"] for h in heads], [h["rev"] for h in heads])
+        if engine != OFFLINE:
+            mismatch = self.db.execute("""SELECT 1 FROM library_vectors v
+                JOIN library_chunks c USING(owner,project,key)
+                JOIN unnest(%s::text[],%s::bigint[]) AS active(id,rev) USING(id,rev)
+                WHERE v.owner=%s AND v.project=%s AND v.model=%s
+                AND vector_dims(v.vector)<>%s LIMIT 1""", (*active,*self.scope,engine,len(query))).fetchone()
+            if mismatch:
+                raise ValueError("The embedding dimension changed. Use a new model ID and reindex.")
+        params = (*self.scope, engine, *active, *self.scope, json.dumps(query,allow_nan=False), max(48,8*limit))
+        # Limit planner and search settings to this read-only candidate lookup.
+        # The normal SQL reranker and any caller transactions retain their settings.
+        with self.db.transaction(force_rollback=True):
+            self.db.execute("SET LOCAL enable_sort=off")
+            self.db.execute("SET LOCAL jit=off")
+            if mode == "hnsw":
+                self.db.execute("SET LOCAL hnsw.iterative_scan = 'strict_order'")
+                self.db.execute("SET LOCAL hnsw.ef_search = 100")
+            else:
+                self.db.execute("SET LOCAL diskann.query_search_list_size = 250")
+                self.db.execute("SET LOCAL diskann.query_rescore = 250")
+            selected = [row[0] for row in self.db.execute(query_sql, params)]
+        starts = defaultdict(list)
+        for key,offset in self.db.execute("""SELECT id,start FROM library_chunks
+            JOIN unnest(%s::text[], %s::bigint[]) AS active(id,rev) USING(id,rev)
+            WHERE owner=%s AND project=%s AND key=ANY(%s::text[])""", (*active,*self.scope,selected)):
+            starts[key].append(offset)
+        return starts
+
+    def search(self,question,neural=False,limit=8,record=True,mode=None):
+        if mode is None:
+            mode = default_mode()
+        if mode not in SEARCH_MODES:
+            raise ValueError("Select exact, lsh, hnsw or diskann search.")
         question = _string(question,320,2)
         heads = self.heads(sizes=False)
         generation,weights = self.model()
@@ -284,7 +352,11 @@ class Index:
         if neural and (not engine or engine==OFFLINE or any(h["model"]!=engine for h in heads)):
             raise ValueError("Index all active documents with the configured embedding model first.")
         query = evidence.embed(["search_query: "+question])[0] if neural else _vector(question)
-        candidates = self._candidates(heads,engine,query,limit) if mode=="lsh" else None
+        candidates = None
+        if mode == "lsh":
+            candidates = self._candidates(heads,engine,query,limit)
+        elif mode in ("hnsw", "diskann"):
+            candidates = self._nearest(heads,engine,query,limit,mode)
         references = evidence.references(question)
         scanned = 0
         words = tokens(question)
@@ -412,7 +484,7 @@ def handle(lab,owner,body):
             result = index.read(body.get("id"),body.get("rev"))
         elif action=="search":
             operations.guard(owner,dict(action="run",project=project))
-            result = index.search(body.get("question"),neural,mode=body.get("mode","exact"))
+            result = index.search(body.get("question"),neural,mode=body.get("mode",default_mode()))
         elif action in ("upsert","seed","feedback"):
             operations.require(owner,"edit")
             if action=="feedback":

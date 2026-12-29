@@ -2,6 +2,47 @@
 
 The local suite and standalone workbench use the same access policy, worker queue and operations view. Both listen on loopback by default. Use synthetic records. The examples below cover [distributed workers](#distribute-investigations), [identity gateways](#connect-an-identity-gateway), [MCP tools](#try-read-only-mcp-tools) and [local containers](#start-an-optional-container-cluster). Production use would need a security review, hardened ingress, tested backups, service supervision and workload testing.
 
+## Upgrade from the pgvector image
+
+Skip this section for a fresh checkout. For an installation using the old `calder_pg` volume, take a logical backup **before** starting the new Compose stack. The new image has a different data directory. Keep the original volume, credentials, checkout and backup until the new installation is verified.
+
+1. Stop all writers, including local servers, schedulers, brokers and workers. Keep the old PostgreSQL container running. From the old Compose project, confirm the container and inventory the schemas.
+
+```powershell
+docker compose ps
+docker compose exec -T postgres psql -U postgres -d calder -c "\dn"
+```
+
+2. Include every application schema, including any custom workspace and accounts schema. The example below covers the suite, standalone Studio and sandbox books. Adjust the schema list to match the inventory. Use a private backup directory outside the repository. Transferring the dump as a file keeps binary data out of the PowerShell text pipeline.
+
+```powershell
+$backup = "calder-" + [guid]::NewGuid().ToString('N') + ".dump"
+docker compose exec -T postgres pg_dump -U postgres -d calder -Fc --no-owner --no-acl --schema=workspace --schema=calder --schema=sandbox_books -f "/tmp/$backup"
+if ($LASTEXITCODE) { throw "Database backup failed" }
+docker compose exec -T postgres pg_restore --list "/tmp/$backup"
+if ($LASTEXITCODE) { throw "Backup inventory failed" }
+docker compose cp "postgres:/tmp/$backup" "../$backup"
+if ($LASTEXITCODE) { throw "Backup copy failed" }
+```
+
+3. Verify the inventory, backup file and source counts. Stop the old containers with `docker compose stop`. In the same shell and project directory, switch to the new checkout with the original `.env`. Start just PostgreSQL and Redis. The pinned image initializes extensions and the application role on the fresh `calder_timescale` volume. Inspect the destination before restoring. If any application schema is present, stop and investigate.
+
+```powershell
+docker compose up -d --wait postgres redis
+docker compose exec -T postgres psql -U postgres -d calder -c "\dn"
+```
+
+4. Restore into the empty destination before any application process connects.
+
+```powershell
+docker compose cp "../$backup" "postgres:/tmp/$backup"
+if ($LASTEXITCODE) { throw "Backup transfer failed" }
+docker compose exec -T postgres pg_restore -U postgres -d calder --single-transaction --exit-on-error --no-owner --no-acl --role=calder_app "/tmp/$backup"
+if ($LASTEXITCODE) { throw "Restore failed" }
+```
+
+5. Start each restored workspace with the matching server. Allow time for the first connection to migrate telemetry and build indexes. Check `/healthz`, compare record counts and inspect a saved run, usage totals, document revisions and a known search before resuming writes. If verification fails, stop the new stack. The previous checkout can restart against its original volume. Writes made after cutover require reconciliation before a rollback.
+
 ## Run a background investigation
 
 First complete the [repository quick start](../README.md#quick-start). Create the local `.env` there, install [the Python dependencies](../requirements.txt) in your environment and start the services below from the repository root. The commands here use PowerShell and a local Python process for the app. If the Compose workspace is already serving on port 48850, skip the second app process.
@@ -11,7 +52,9 @@ docker compose up -d --wait postgres redis
 docker compose ps
 ```
 
-PostgreSQL 17 with pgvector stores cases, jobs, traces, document vectors, checkpoints and account records in the `calder` database. The `calder_app` role applies [versioned SQL migrations](migrations/) in each workspace schema on first use. Connection checkout sets the workspace and request owner. PostgreSQL row policies restrict owner-scoped rows. Internal service connections can claim jobs across owners, so keep service credentials private. Redis stores short-lived cached results and coordinates team scheduler polls.
+PostgreSQL 17 with TimescaleDB, pgvector and pgvectorscale stores cases, jobs, traces, document vectors, checkpoints and account records in the `calder` database. The `calder_app` role applies [versioned SQL migrations](migrations/) in each workspace schema on first use. Connection checkout sets the workspace and request owner. PostgreSQL row policies restrict owner-scoped rows. Internal service connections can claim jobs across owners, so keep service credentials private. Redis stores short-lived cached results and coordinates team scheduler polls.
+
+**Observability → Monitor** uses TimescaleDB hypertables for execution activity and model usage. Seven-day chunks store timestamps in UTC. Daily buckets group events for latency percentiles and usage totals. The chunk interval does not expire data. Retention remains an explicit operation. Full run snapshots, business transactions and approvals stay in ordinary PostgreSQL tables. The local benchmark measures shared buffer residency via a restricted `pg_buffercache` function defined in [the initialization SQL](../docker/init.sql).
 
 | Setting | Default and purpose |
 | --- | --- |
@@ -19,6 +62,7 @@ PostgreSQL 17 with pgvector stores cases, jobs, traces, document vectors, checkp
 | `CALDER_REDIS_HOST`, `CALDER_REDIS_PORT` | Host Python connects to `127.0.0.1:56379`. App containers use `redis:6379`. |
 | `CALDER_ADMIN_PASSWORD`, `CALDER_DB_PASSWORD`, `CALDER_REDIS_PASSWORD` | Compose needs three distinct secrets. The PostgreSQL administrator password is for database initialization. The app uses the other two. |
 | `CALDER_DATABASE_URL`, `CALDER_REDIS_URL` | Optional full connection URLs for Python processes. Each takes precedence over the corresponding host settings. Protect URLs that contain credentials. |
+| `CALDER_LIBRARY_SEARCH` | Server default for [library searches](library.md) and library-backed workflows. Choose `exact` (default), `hnsw`, `diskann` or `lsh`. |
 | `CALDER_POOL_SIZE` | Maximum PostgreSQL connections per Python process, 16 by default. Budget for every process when sizing the server. |
 | `CALDER_WORKSPACE` | Schema used by the server, local worker and broker. The suite defaults to `workspace` and Atlas defaults to `calder`. |
 | `CALDER_ACCOUNTS` | Optional separate schema for accounts and permissions. Set this in each process environment as described [below](#enable-accounts). |

@@ -1,4 +1,5 @@
 x-connection: &connection
+  CALDER_LIBRARY_SEARCH: ${CALDER_LIBRARY_SEARCH:-exact}
   CALDER_WORKSPACE: ${CALDER_WORKSPACE:-workspace}
   CALDER_PG_HOST: postgres
   CALDER_PG_PORT: 5432
@@ -18,15 +19,18 @@ x-app: &app
 
 services:
   postgres:
-    image: pgvector/pgvector:pg17
+    image: timescale/timescaledb-ha:pg17@sha256:c2ae222e787ab773646b332f5bae9530eaaee23506623aa040f74d07fe9b8a42
     environment:
+      TIMESCALEDB_TELEMETRY: "off"
+      TS_TUNE_MEMORY: 2GB
+      TS_TUNE_NUM_CPUS: 4
       POSTGRES_DB: calder
       POSTGRES_PASSWORD: ${CALDER_ADMIN_PASSWORD:?Set CALDER_ADMIN_PASSWORD in .env}
       CALDER_DB_PASSWORD: ${CALDER_DB_PASSWORD}
     ports:
       - "127.0.0.1:${CALDER_PG_PORT:-55432}:5432"
     volumes:
-      - calder_pg:/var/lib/postgresql/data
+      - calder_timescale:/home/postgres/pgdata/data
       - ./docker/init.sql:/docker-entrypoint-initdb.d/10-calder.sql:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "postgres", "-d", "calder", "-h", "127.0.0.1"]
@@ -83,4 +87,4 @@ services:
     healthcheck:
       disable: true
 volumes:
-  calder_pg:
+  calder_timescale:

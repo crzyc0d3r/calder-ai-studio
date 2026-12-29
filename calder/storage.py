@@ -5,6 +5,7 @@ from contextvars import ContextVar
 from functools import lru_cache
 from hashlib import sha256
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -80,8 +81,18 @@ def lock(db, *keys):
     db.execute("SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || %s, 0))", (key,))
 
 
+class MissingExtensions(ValueError):
+    """This database needs the TimescaleDB stack before migrations can run."""
+
+
 def _migrate(db, schema):
     with db.transaction():
+        extensions = {row[0] for row in db.execute("SELECT extname FROM pg_extension")}
+        missing = {"timescaledb", "vector", "vectorscale"} - extensions
+        if missing:
+            raise MissingExtensions(
+                "Missing PostgreSQL extensions: " + ", ".join(sorted(missing))
+                + ". Follow the database upgrade instructions in README.md.")
         db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 1))", (schema,))
         db.execute(sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(sql.Identifier(schema)))
         db.execute(sql.SQL("SET LOCAL search_path TO {}, public").format(sql.Identifier(schema)))
@@ -118,6 +129,7 @@ def connect(database, *, owner=None):
             _ready.add(schema)
         token = _current.set(db)
         try:
+            db.execute("SET TIME ZONE 'UTC'")
             db.execute(sql.SQL("SET search_path TO {}, public").format(sql.Identifier(schema)))
             db.execute("""SELECT set_config('calder.owner', %s, false),
                                  set_config('calder.service', %s, false)""",
@@ -145,8 +157,14 @@ def drop_test_schema(database):
 def health(database):
     try:
         with connect(database) as db:
-            ready = db.execute("SELECT current_schema(), vector_dims('[1]'::vector)").fetchone()
-        return ready == (database, 1) and bool(redis_client().ping())
+            ready = db.execute("""SELECT current_schema(), vector_dims('[1]'::vector),
+                (SELECT count(*) FROM timescaledb_information.hypertables
+                 WHERE hypertable_schema=current_schema() AND hypertable_name IN ('calder_activity','calder_usage')),
+                EXISTS (SELECT 1 FROM pg_am WHERE amname='diskann')""").fetchone()
+        return ready == (database, 1, 2, True) and bool(redis_client().ping())
+    except MissingExtensions as exc:
+        logging.getLogger(__name__).error("%s", exc)
+        return False
     except (OSError, ValueError, psycopg.Error, redis.RedisError):
         return False
 

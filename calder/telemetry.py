@@ -1,14 +1,16 @@
 """Per-user Studio execution metrics. Only a bounded visible output lives in memory."""
-from collections import defaultdict, Counter
+from collections import defaultdict
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime, timezone, timedelta
-from math import ceil
 from secrets import token_hex
-import psycopg
-from . import storage
 from threading import Lock
 from time import monotonic
+
+import psycopg
+from psycopg.rows import dict_row
+
+from . import storage
 
 _live = {}
 _lock = Lock()
@@ -101,40 +103,84 @@ def active(database, owner, project):
 
 
 def report(db, owner, project, days):
-    if days not in (1,7,30):
+    """Return UTC activity and billing rollups with bounded drill-down results."""
+    if type(days) is not int or days not in (1, 7, 30):
         raise ValueError("Choose a day, week or month.")
-    end = datetime.now(timezone.utc).date()
-    dates = [str(end-timedelta(i)) for i in reversed(range(days))]
-    scope = (owner,project,dates[0])
-    rows = [dict(id=k,created=t,engine=e,status=s,ms=ms,events=n,first_ms=first,reason=reason)
-            for k,t,e,s,ms,n,first,reason in db.execute("""SELECT id,created,engine,status,ms,events,first_ms,reason
-                FROM calder_activity WHERE owner=%s AND project=%s AND created>=%s ORDER BY created DESC""",scope)]
-    calls = [dict(created=t,engine=e,role=role,profile=p,model=m,total=total,cost_usd=cost,status=s,ms=ms)
-             for t,e,role,p,m,total,cost,s,ms in db.execute("""SELECT created,engine,role,profile,model,total,cost_usd,status,ms
-              FROM calder_usage WHERE owner=%s AND project=%s AND created>=%s ORDER BY created DESC""",scope)]
+    stop = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+    start = stop - timedelta(days=days)
+    scope = (owner, project, start, stop)
+    empty = dict(count=0, failures=0, p95=None, first=None, calls=0, tokens=0,
+                 unmetered=0, known=0, unpriced=0, errors=0)
+    daily = {(start + timedelta(days=i)).date(): empty.copy() for i in range(days)}
+    engines = defaultdict(empty.copy)
+    outcomes = {}
 
-    def stats(records):
-        times = sorted(r["ms"] for r in records)
-        first = [r["first_ms"] for r in records if r["first_ms"] is not None]
-        return dict(count=len(records),failures=sum(r["status"] in ("failed","limited","stopped") for r in records),
-                    p95=times[ceil(.95*len(times))-1] if times else None,
-                    first=round(sum(first)/len(first),2) if first else None)
+    # Keep range predicates on the partition column for chunk exclusion.
+    # Calculate nearest-rank p95 over each complete group, never over averages.
+    samples = db.execute("""
+        WITH activity AS (
+            SELECT time_bucket(INTERVAL '1 day', created) AT TIME ZONE 'UTC' AS bucket,
+                   engine, status, ms, first_ms
+            FROM calder_activity
+            WHERE owner=%s AND project=%s AND created >= %s AND created < %s
+        )
+        SELECT CASE WHEN grouping(bucket)=0 THEN 'day'
+                    WHEN grouping(engine)=0 THEN 'engine'
+                    WHEN grouping(status)=0 THEN 'outcome' ELSE 'summary' END,
+               bucket::date, engine, status, count(*),
+               count(*) FILTER (WHERE status IN ('failed', 'limited', 'stopped')),
+               percentile_disc(0.95) WITHIN GROUP (ORDER BY ms), avg(first_ms)
+        FROM activity GROUP BY GROUPING SETS ((), (bucket), (engine), (status))""", scope)
+    for kind, day, engine, status, count, failures, p95, first in samples:
+        stats = dict(count=count, failures=failures, p95=p95,
+                     first=round(first, 2) if first is not None else None)
+        if kind == "day":
+            daily[day].update(stats)
+        elif kind == "engine":
+            engines[engine].update(stats)
+        elif kind == "outcome":
+            outcomes[status] = count
+        else:
+            summary = stats
 
-    def costs(items):
-        missing = sum(i["cost_usd"] is None for i in items)
-        return dict(calls=len(items),tokens=sum(i["total"] or 0 for i in items),
-                    unmetered=sum(i["total"] is None for i in items),
-                    known=round(sum(i["cost_usd"] or 0 for i in items),8),unpriced=missing,
-                    errors=sum(i["status"]=="error" for i in items))
+    charges = db.execute("""
+        WITH calls AS (
+            SELECT time_bucket(INTERVAL '1 day', created) AT TIME ZONE 'UTC' AS bucket,
+                   engine, total, cost_usd, status
+            FROM calder_usage
+            WHERE owner=%s AND project=%s AND created >= %s AND created < %s
+        )
+        SELECT CASE WHEN grouping(bucket)=0 THEN 'day'
+                    WHEN grouping(engine)=0 THEN 'engine' ELSE 'summary' END,
+               bucket::date, engine, count(*), coalesce(sum(total),0)::bigint,
+               count(*) - count(total), coalesce(sum(cost_usd::numeric),0),
+               count(*) - count(cost_usd), count(*) FILTER (WHERE status='error')
+        FROM calls GROUP BY GROUPING SETS ((), (bucket), (engine))""", scope)
+    for kind, day, engine, calls, tokens, unmetered, known, unpriced, errors in charges:
+        costs = dict(calls=calls, tokens=tokens, unmetered=unmetered,
+                     known=float(round(known, 8)), unpriced=unpriced, errors=errors)
+        if kind == "day":
+            daily[day].update(costs)
+        elif kind == "engine":
+            engines[engine].update(costs)
+        else:
+            usage = costs
 
-    groups = defaultdict(list)
-    for r in rows:
-        groups[r["engine"]].append(r)
-    engines = [dict(engine=k,**stats(v),**costs([c for c in calls if c["engine"]==k]))
-               for k,v in sorted(groups.items())]
-    series = [dict(date=d,**stats([r for r in rows if r["created"][:10]==d]),
-                   **costs([r for r in calls if r["created"][:10]==d])) for d in dates]
-    return dict(summary=stats(rows),usage=costs(calls),series=series,engines=engines,
-                outcomes=dict(Counter(r["status"] for r in rows)),recent=rows[:50],
-                failures=[r for r in rows if r["status"] in ("failed","limited","stopped")][:30],
-                model_errors=[c for c in calls if c["status"]=="error"][:30])
+    def details(query):
+        with db.cursor(row_factory=dict_row) as cursor:
+            rows = cursor.execute(query, scope).fetchall()
+        for row in rows:
+            row["created"] = row["created"].astimezone(timezone.utc).isoformat()
+        return rows
+
+    events = """SELECT id,created,engine,status,ms,events,first_ms,reason FROM calder_activity
+                WHERE owner=%s AND project=%s AND created >= %s AND created < %s"""
+    recent = details(events + " ORDER BY created DESC,id LIMIT 50")
+    failures = details(events + " AND status IN ('failed','limited','stopped') ORDER BY created DESC,id LIMIT 30")
+    errors = details("""SELECT created,engine,role,profile,model,total,cost_usd,status,ms FROM calder_usage
+                        WHERE owner=%s AND project=%s AND created >= %s AND created < %s AND status='error'
+                        ORDER BY created DESC,engine,run,ordinal LIMIT 30""")
+    return dict(summary=summary, usage=usage, outcomes=outcomes,
+                series=[dict(date=day.isoformat(), **stats) for day, stats in daily.items()],
+                engines=[dict(engine=key, **engines[key]) for key in sorted(engines, key=str)],
+                recent=recent, failures=failures, model_errors=errors)

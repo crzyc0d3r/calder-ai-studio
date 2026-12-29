@@ -1,11 +1,11 @@
 # Calder AI retrieval
 
-Choose the retrieval path that matches the lifetime of the data. Follow the [quick start](../README.md#quick-start) for Python dependencies, PostgreSQL with pgvector and Redis.
+Choose the retrieval path that matches the lifetime of the data. Follow the [quick start](../README.md#quick-start) for Python dependencies, the PostgreSQL and Redis services.
 
 | Collection | Where search happens |
 | --- | --- |
 | Agent run or evaluation snapshot | `HybridIndex` fits a small concept space in Python from the documents in that snapshot. It can run without a model endpoint. |
-| [Vector library](library.md) | PostgreSQL stores versioned passages and native vectors. pgvector scores every authorized current passage or a multi-probe shortlist. |
+| [Vector library](library.md) | PostgreSQL stores versioned passages and native vectors. pgvector scores all authorized current passages or candidates from HNSW, StreamingDiskANN or multi-probe LSH. |
 | [Semantic memory](memory.md#semantic-memory-in-studio) | pgvector scores embeddings for the chosen versions of a project’s notes. |
 | [Knowledge graph](knowledge.md#how-the-traversal-runs) | Studio uses recursive SQL to expand an authorized set of document links. |
 

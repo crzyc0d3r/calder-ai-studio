@@ -4,33 +4,46 @@
 
 Calder Coffee has promised to install espresso machines at twelve Meridian hotels. Two sites are outside the service area. One delivery is running late. A supplier has billed for machines that have yet to arrive. A signed waiver changes what Calder can charge.
 
-Work the cases in five browser applications, build a specialist to investigate them, then follow the retrieved records, tool calls and citations behind each answer. The Python runtimes for agents, retrieval, chains and workflow graphs are built here. PostgreSQL stores business records and traces. pgvector ranks passages, and Redis caches case reports and coordinates scheduler polls. The default agent can work without an external model.
+Work the cases in five browser applications, build a specialist to investigate them, then follow the records, tool calls and citations behind each answer. Start offline with the built-in agent or connect a language model and compare the two runs.
 
-[Quick start](#quick-start) · [Five apps](#five-business-applications) · [Connected rollout](#the-connected-rollout) · [Studio](#working-in-studio) · [Models](#using-a-language-model) · [Evaluations](#evaluating-a-change) · [Architecture](#how-the-runtime-works) · [Tests](#running-the-tests)
+Calder implements its own agents, retrieval, chains and workflow graphs. PostgreSQL stores business records and supports two specialized workloads. TimescaleDB tracks execution and model usage, while pgvector and pgvectorscale search document passages. Redis caches reports and coordinates scheduled work.
+
+[Quick start](#quick-start) · [Five apps](#five-business-applications) · [Connected rollout](#the-connected-rollout) · [Studio](#working-in-studio) · [Models](#using-a-language-model) · [Evaluations](#evaluating-a-change) · [Architecture](#how-the-runtime-works) · [Vector search](#choose-a-vector-search-mode) · [Benchmarks](#vector-search-benchmark) · [Operations](#local-data-and-operations) · [Tests](#running-the-tests)
 
 ![SupplyPilot comparing freight options from San Jose to two hotels in San Francisco and Oakland](docs/screens/supplypilot.png)
 
 ## Quick start
 
-Start in the directory containing [run.py](run.py). Install **Python 3.11+** and **Docker Compose** with Linux containers. The database image includes PostgreSQL 17 and pgvector. Redis 7 handles short-lived state. No model download, API key or frontend build is required.
+Start in the folder containing [run.py](run.py). Use **Python 3.11+** and **Docker Compose** with Linux containers. Compose provides PostgreSQL 17 with TimescaleDB, pgvector and pgvectorscale, plus Redis 7. The first investigation needs no model download, API key or frontend build.
 
-Create a private `.env` **once** in a fresh checkout. This command generates three independent secrets and refuses to overwrite an existing file. Keep the file outside source control. An existing data volume requires its original credentials.
+**Upgrading an existing installation?** Keep your original credentials and a backup.
+
+- **PostgreSQL** — Follow the [database upgrade guide](calder/operations.md#upgrade-from-the-pgvector-image) before starting Compose. The new `calder_timescale` volume starts empty.
+- **SQLite** — Complete steps 1 and 2, then [import the previous records](#import-an-existing-installation) before starting the application.
+
+**1. Prepare a fresh checkout.** Generate three private passwords once. The command refuses to overwrite an existing `.env`. Keep this file out of source control.
 
 ```sh
 python -c "import secrets; f=open('.env','x'); [print('CALDER_'+k+'_PASSWORD='+secrets.token_hex(32),file=f) for k in ('ADMIN','DB','REDIS')]; f.close()"
 ```
 
-Use your active Python environment for the server. If you have an existing installation, [import the previous records](#import-an-existing-installation) after starting the services and before starting the server.
+**2. Start PostgreSQL and Redis.** Run these commands from the same folder.
 
 ```sh
 python -m pip install -r requirements.txt
 docker compose up -d --wait postgres redis
-python -B run.py
 ```
 
-Open [the five applications](http://127.0.0.1:48850/) or [Calder AI Studio](http://127.0.0.1:48850/lab/?view=overview). All localhost links below use the default ports. The server prints its actual address at startup. Stop it with **Ctrl+C**.
+**3. Start Calder.** Choose one command and keep the server running.
 
-For a containerized server, use `docker compose up -d --build --wait workspace` in place of `python -B run.py`. Check [service readiness](http://127.0.0.1:48850/healthz) and `docker compose ps`. The default ports bind to loopback. Use synthetic records. Stop the containers with `docker compose stop`. The named PostgreSQL volume retains data between starts.
+| Server | Command |
+| --- | --- |
+| Local Python | `python -B run.py` |
+| Docker | `docker compose up -d --build --wait workspace` |
+
+Open [Calder AI Studio](http://127.0.0.1:48850/lab/?view=overview) or [the five applications](http://127.0.0.1:48850/). The [readiness endpoint](http://127.0.0.1:48850/healthz) should return HTTP 200 with `{"ready": true}`. Links in this guide assume the default ports. Use synthetic records and keep the services on loopback.
+
+Press **Ctrl+C** to stop a local Python server. Run `docker compose stop` to stop the containers and retain the database volume.
 
 ### Try a question with a checkable answer
 
@@ -48,7 +61,6 @@ For a containerized server, use `docker compose up -d --build --wait workspace` 
 | --- | --- | --- |
 | Use another port | `python -B run.py --port 48860` | [Suite on port 48860](http://127.0.0.1:48860/) |
 | Learn Studio without the five products | `python -B -m calder` | [Atlas Museum](http://127.0.0.1:48851/lab/?project=atlas&view=playground), a separate projector inventory case |
-| Run the full suite in Docker | `docker compose up --build` | [Suite on port 48850](http://127.0.0.1:48850/), with records in the PostgreSQL `calder_pg` volume |
 | Inspect an exported trace locally | Open [viewer/trace.html](viewer/trace.html) in your browser | [Standalone trace viewer guide](docs/viewer.md) |
 
 Use one server per port. Building the container requires the Python base image. The Compose configuration does not pass host model variables into the container. Loopback inside a container refers to that container.
@@ -199,6 +211,7 @@ The coordinator needs tool-calling support. Writers need compatible structured r
 | `CALDER_PROVIDERS_JSON` | Server-owned profiles for compatible endpoints. Each profile specifies an ID, label, provider, model and base URL. A `key_env` entry names a separate credential variable. |
 | `CALDER_EMBED_MODEL` | Loaded local embedding model for optional neural retrieval. Enable it under **Evidence selection**. |
 | `CALDER_RERANK_MODEL` | Optional reranker. The `nomic-pairs` option fits a local ranking head on title and passage pairs. |
+| `CALDER_LIBRARY_SEARCH` | [Default search mode](#choose-a-vector-search-mode) for the vector library and workflows that use it. Choose `exact` (default), `hnsw`, `diskann` or `lsh`. |
 | `CALDER_WORKSPACE` | PostgreSQL schema for the project. Point each local worker to the same schema as its server. |
 | `CALDER_ACCOUNTS` | Optional separate PostgreSQL account schema for roles, project permissions and quotas. |
 
@@ -244,7 +257,9 @@ Calder implements the orchestration, search and graph viewer directly in Python 
 
 | Layer | Implementation | Responsibility |
 | --- | --- | --- |
-| Storage | [storage.py](calder/storage.py), [SQL migrations](calder/migrations/), [Compose](compose.yaml) | Check out pooled PostgreSQL connections, bind tenant policies, rank vectors and coordinate through Redis. |
+| Storage | [storage.py](calder/storage.py), [SQL migrations](calder/migrations/), [Compose](compose.yaml) | Pool PostgreSQL connections, apply row access policies and coordinate background work through Redis. |
+| Vector library | [library.py](calder/library.py), [index definitions](calder/migrations/006_library_ann.sql) | Search authorized revisions with pgvector or pgvectorscale, then rerank passages and keep source offsets. |
+| Execution metrics | [telemetry.py](calder/telemetry.py), [TimescaleDB migration](calder/migrations/005_telemetry.sql) | Track executions and model usage, group activity by UTC day and calculate latency percentiles. |
 | Product server | [run.py](run.py), [workflows.py](workflows.py), [lab_bridge.py](lab_bridge.py) | Load the five products, capture allowed records and check case revisions before a write. |
 | Chain engine | [chain.py](chain.py), [research.py](research.py), [studio.py](studio.py) | Compose tools, parallel branches, routes, templates and parsers. Record nested calls and timings. |
 | Business workflow engine | [flow.py](flow.py), [rollout.py](rollout.py) | Advance named states, wait for decisions, resume checkpoints and validate the connected scenario. |
@@ -261,6 +276,48 @@ Calder implements the orchestration, search and graph viewer directly in Python 
 Optional neural embeddings, reranking and HyDE query expansion are separate from the default local retrieval path. A HyDE generation supplies a search hint. Only retrieved records serve as citation evidence.
 
 Episodic notes capture previous events. Semantic notes record facts or references. Procedural notes can influence routing. A memory can help rank a document but cannot stand in as a citation. See the [retrieval examples](calder/retrieval.md) and [memory journal](calder/memory.md).
+
+### Choose a vector search mode
+
+1. Open [Knowledge → Vector library](http://127.0.0.1:48850/lab/?project=supplypilot&view=knowledge&panel=library) for SupplyPilot. Choose **Index project** to capture the current records.
+2. Set **Search mode** to **Exact**, enter **Which freight route meets the deadline?** and choose **Search**. Check the document IDs, excerpts and number of passages scored.
+3. Repeat the question with **HNSW** and **StreamingDiskANN**. Compare the returned sources with Exact. Approximate search can miss relevant passages, especially when few documents are visible to the user.
+
+| Search mode | Setting | When to use it |
+| --- | --- | --- |
+| Exact | `exact` | Score every authorized current passage. Use this as the reference for other modes. |
+| HNSW | `hnsw` | Use pgvector’s graph index to reduce lookup time on larger libraries. |
+| StreamingDiskANN | `diskann` | Use pgvectorscale’s compressed index and rescore nearby vectors. |
+| Multi-probe LSH | `lsh` | Find candidates in nearby hash buckets and rescore them with the original vectors. |
+
+**Exact is the default at every size.** The dropdown controls the current library search. To change the server default, set `CALDER_LIBRARY_SEARCH=hnsw` in `.env` and restart the Python server or run `docker compose up -d --wait workspace` for the containerized server. Reopen the library to see the selection. Designer and team workflows inherit this setting when their source is the vector library. Model assignments and evaluation retrieval methods are separate controls.
+
+HNSW and StreamingDiskANN support 384- and 768-dimensional embeddings. The offline model uses 384 dimensions. For other dimensions, choose Exact or Multi-probe LSH. Calder maintains both indexes and a second copy of each supported vector. This lets you switch modes without rebuilding the library, at the cost of extra disk space and slower writes. See the [library guide](calder/library.md) for permissions, revision handling and ranking.
+
+### Vector search benchmark
+
+On a local test with **20,000 synthetic vectors**, HNSW had the lowest p95 latency. StreamingDiskANN used **73% less index space** than HNSW. On the smaller 1,000-vector set, Exact had the lowest p95 with the same tuning.
+
+| Vectors | Search | Median | p95 | Queries/s | Recall@10 | Index | Shared buffers |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,000 | Exact | 0.64 ms | 0.81 ms | 1,494 | 100% | 0 MiB | 1.75 MiB |
+| 1,000 | HNSW | 0.72 ms | 0.92 ms | 1,350 | 100% | 1.96 MiB | 3.71 MiB |
+| 1,000 | StreamingDiskANN | 1.47 ms | 1.82 ms | 660 | 100% | 0.54 MiB | 2.29 MiB |
+| 20,000 | Exact | 8.07 ms | 9.33 ms | 122 | 100% | 0 MiB | 31.25 MiB |
+| 20,000 | HNSW | 1.14 ms | 1.53 ms | 851 | 100% | 39.07 MiB | 70.32 MiB |
+| 20,000 | StreamingDiskANN | 2.42 ms | 3.07 ms | 404 | 98.5% | 10.44 MiB | 41.69 MiB |
+
+**How to read the results.** Recall@10 is the average fraction of the exact top ten IDs returned by a method. The benchmark measures one index at a time. Shared buffers count heap and index pages cached by PostgreSQL after each test. Peak process memory, OS cache and the full library’s storage footprint are outside this measurement.
+
+Run the [benchmark](calder/benchmark_vectors.py) on the host after step 2 of the [quick start](#quick-start). Use a loopback database host and leave `CALDER_DATABASE_URL` unset. Change `--rows` to `1000` for the smaller set. Omit the last three flags to test the extension defaults.
+
+```sh
+python -B -m calder.benchmark_vectors --rows 20000 --dimensions 384 --queries 100 --warmup 20 --repeats 3 --k 10 --seed 42 --ef-search 100 --diskann-search 250 --diskann-rescore 250
+```
+
+The benchmark creates a disposable schema and verifies each query plan. One client fetches ten IDs per query against 384-dimensional vectors. Each method runs 20 warmups followed by the same 100 held-out queries three times. Timings exclude index construction, embeddings, permission filters, application reranking and model generation.
+
+The [four recorded runs](docs/vector-benchmark.json) include versions, settings, dataset hashes, build times and cache measurements. With 20,000 vectors, increasing the DiskANN search list and rescoring budget raised recall from 76.7% to 98.5% and increased p95 from 1.64 ms to 3.07 ms. Check the trade-off on your own documents before changing the default.
 
 ### Compose a small chain in Python
 
@@ -305,13 +362,23 @@ A question reads a snapshot. A product command submits the expected case revisio
 | History | The list combines recent chain and decision runs, project-agent snapshots, saved agent and workflow runs, and evaluation reports. Older records can remain in PostgreSQL. |
 | Exports | Trace JSON and reports can contain source text, prompts, model output and case details. Inspect them before sharing. |
 
+### Read execution metrics
+
+After a Playground run, open [Observability → Live monitor](http://127.0.0.1:48850/lab/?project=supplypilot&view=observability&panel=monitor) for the same project. Choose **Today**, **Last 7 days** or **Last 30 days** and switch between runs, p95 latency, tokens, known cost and failures.
+
+- **Live execution** shows requests active in the current server process. Start an investigation in another tab to watch it.
+- **p95 latency** includes retrieval and tools. Each Studio request and team step contributes a separate sample. The [vector benchmark](#vector-search-benchmark) times database queries alone.
+- **Recorded tokens** and **Known API spend** show what the model provider reported and what Calder could price. Check the unmetered and unpriced counts before interpreting a zero.
+
+TimescaleDB stores activity and model usage in seven-day chunks and groups history by UTC day. Records remain until an explicit [retention operation](calder/operations.md). PostgreSQL stores complete run snapshots separately.
+
 ### How writes and background work stay isolated
 
 [Numbered migrations](calder/migrations/) run under a PostgreSQL advisory lock on first connection. The server checks the applied SQL checksums. Add a new numbered file to evolve an existing installation. Each schema contains a migration ledger. The pool resets the session before another request can use it. Row policies enforce the request owner and the document library’s access scope. Maintenance connections, worker leases and account lookup need wider access. Protect database credentials and restrict service access.
 
 The five apps serialize concurrent changes to the same case and reject stale revisions. Independent cases can proceed concurrently. Job consumers use `FOR UPDATE SKIP LOCKED`, expiring leases and per-attempt tokens. Redis coordinates scheduler polls across processes and caches derived reports for two minutes. Each cache key includes the workspace, owner, product, revision and state. PostgreSQL retains the job queue and authoritative records.
 
-The library uses pgvector for similarity over permitted passages. Its approximate search narrows candidates before scoring. GraphRAG follows edges from an authorized document snapshot with a recursive SQL query. Standalone in-process search and the broker’s compute-only workers can operate on supplied snapshots without database credentials. See the [retrieval guide](calder/retrieval.md) and [memory guide](calder/memory.md) for details.
+GraphRAG follows edges from an authorized document snapshot with a recursive SQL query. Standalone in-process search and the broker’s compute-only workers can operate on supplied snapshots without database credentials. See the [retrieval guide](calder/retrieval.md) and [memory guide](calder/memory.md) for details.
 
 To start a separate experiment, use a fresh workspace name and a different port in a new terminal.
 
@@ -325,6 +392,8 @@ For queued investigations, start a second terminal in the default suite director
 The [operations guide](calder/operations.md) covers local accounts, quotas, background workers, broker setup, read-only MCP tools, optional file and HTTPS connectors, and Docker Compose. These integrations need separate configuration. The sample payments, freight, signatures and journal entries are simulations. Use synthetic data and keep the local server on loopback.
 
 ### Import an existing installation
+
+For an existing **PostgreSQL** workspace, follow the [database upgrade instructions](calder/operations.md#upgrade-from-the-pgvector-image). The steps below apply only to legacy SQLite files.
 
 Stop previous servers, schedulers and workers that can write to the legacy files. Keep a backup. The [one-way importer](calder/import_legacy.py) is the only application module that reads SQLite. It opens the original in read-only mode, checks its integrity, creates the PostgreSQL schema if necessary and rejects any destination that already contains application records. It compares every field after conversion, including compressed payloads and float32 vectors. Each file is a separate transaction.
 
@@ -362,8 +431,10 @@ For a fast business check, run `python -B -m unittest test_rollout -q`. The test
 
 | Symptom | What to check |
 | --- | --- |
-| The server reports storage unavailable | Check `docker compose ps`, `/healthz` and the service settings in the [operations guide](calder/operations.md). Use the original `.env` for an existing volume. |
-| Port 48850 is occupied | Use `--port 48860`, then use that port in each local link. |
+| The server reports storage unavailable | Check `docker compose ps` and `docker compose logs --tail 50 postgres redis`. Confirm the original `.env` credentials and [connection settings](calder/operations.md). Check `/healthz` once the server starts. |
+| Startup reports missing PostgreSQL extensions | Follow the [upgrade guide](calder/operations.md#upgrade-from-the-pgvector-image). Preserve the old volume and restore its application schemas into the fresh TimescaleDB stack. |
+| An indexed search rejects the embedding dimension | Select **Exact** or **Multi-probe LSH** for dimensions other than 384 or 768. After changing the embedding model, use a distinct model ID and reindex all active sources. |
+| Port 48850 is occupied | Use `python -B run.py --port 48860` or set `CALDER_HTTP_PORT=48860` in `.env` and rerun Compose. Open the suite on the new port. |
 | A previous case looks empty | Use the same workspace schema, browser profile, hostname and account. Switching from `127.0.0.1` to `localhost` changes the browser’s cookie scope. |
 | The preview says Offline | Check **Settings → Models**, save the assignments, then submit a question. A preview does not start inference. |
 | A saved agent still uses an older model | Open its version in Builder, select the intended writer, save a new version and select it. Update dependent team steps as needed. |

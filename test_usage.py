@@ -53,9 +53,9 @@ class MeterTests(unittest.TestCase):
                        outputs={"usage":{"total_tokens":13},"cost_usd":PRICE})])])
         with workspace() as database, storage.connect(database) as db:
             for i in range(27):
-                usage.save(db,"a","project","chain",str(i),f"{i:02d}",rows)
-            usage.save(db,"b","project","chain","1","99",rows)
-            usage.save(db,"a","other","agents","1","99",rows)
+                usage.save(db,"a","project","chain",str(i),f"2026-01-{i+1:02d}T00:00:00Z",rows)
+            usage.save(db,"b","project","chain","1","2026-02-01T00:00:00Z",rows)
+            usage.save(db,"a","other","agents","1","2026-02-01T00:00:00Z",rows)
             ledger=usage.history(db,"a","project")
             self.assertEqual((ledger["calls"],ledger["runs"],ledger["total"]),(27,27,351))
             self.assertEqual(len(ledger["recent"]),25)

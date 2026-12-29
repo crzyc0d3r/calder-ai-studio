@@ -1,6 +1,6 @@
 # Calder AI Studio
 
-Investigate a business question, follow its sources and replay the decision one step at a time. Follow the [quick start](../README.md#quick-start) to install the Python dependencies and start PostgreSQL with pgvector and Redis. The standalone investigation can run without an API key or model download.
+Investigate a business question, follow its sources and replay the decision one step at a time. Follow the [quick start](../README.md#quick-start) to install the Python dependencies and start the PostgreSQL and Redis services. The standalone investigation can run without an API key or model download.
 
 ## Start with a late shipment
 
