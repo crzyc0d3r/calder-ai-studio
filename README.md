@@ -116,7 +116,7 @@ Use **Builder** to define what runs, **Playground** for one question, **Evaluate
 | [Playground](http://127.0.0.1:48850/lab/?project=supplypilot&view=playground) | Select a saved version, project agents or the product Ask chain. Submit a question and inspect the answer. |
 | [Evaluate](http://127.0.0.1:48850/lab/?project=supplypilot&view=evaluate) | Freeze evidence, review labels, compare methods and inspect individual failures. |
 | [Observability](http://127.0.0.1:48850/lab/?project=supplypilot&view=observability) | Search by question, run ID or workflow. Filter by type. Open a trace or evaluation report, or watch the [live monitor](http://127.0.0.1:48850/lab/?project=supplypilot&view=observability&panel=monitor). |
-| [Knowledge](http://127.0.0.1:48850/lab/?project=supplypilot&view=knowledge) | Explore entities and relationships. Open the [vector library](http://127.0.0.1:48850/lab/?project=supplypilot&view=knowledge&panel=library) to index and inspect documents. |
+| [Knowledge](http://127.0.0.1:48850/lab/?project=supplypilot&view=knowledge) | Explore entities and relationships. Open the [vector library](http://127.0.0.1:48850/lab/?project=supplypilot&view=knowledge&panel=library) to search and inspect project documents. |
 | [Memory](http://127.0.0.1:48850/lab/?project=supplypilot&view=memory) | Search notes, revise or retire a memory and inspect its history in Explorer. |
 | [Settings](http://127.0.0.1:48850/lab/?project=supplypilot&view=settings) | Assign models and view usage. The [Operations panel](http://127.0.0.1:48850/lab/?project=supplypilot&view=settings&panel=operations) manages access, jobs and audit history. |
 
@@ -279,7 +279,7 @@ Episodic notes capture previous events. Semantic notes record facts or reference
 
 ### Choose a vector search mode
 
-1. Open [Knowledge → Vector library](http://127.0.0.1:48850/lab/?project=supplypilot&view=knowledge&panel=library) for SupplyPilot. Choose **Index project** to capture the current records.
+1. Open [Knowledge → Vector library](http://127.0.0.1:48850/lab/?project=supplypilot&view=knowledge&panel=library) for SupplyPilot. The library automatically loads the current project documents you can access.
 2. Set **Search mode** to **Exact**, enter **Which freight route meets the deadline?** and choose **Search**. Check the document IDs, excerpts and number of passages scored.
 3. Repeat the question with **HNSW** and **StreamingDiskANN**. Compare the returned sources with Exact. Approximate search can miss relevant passages, especially when few documents are visible to the user.
 
@@ -289,6 +289,10 @@ Episodic notes capture previous events. Semantic notes record facts or reference
 | HNSW | `hnsw` | Use pgvector’s graph index to reduce lookup time on larger libraries. |
 | StreamingDiskANN | `diskann` | Use pgvectorscale’s compressed index and rescore nearby vectors. |
 | Multi-probe LSH | `lsh` | Find candidates in nearby hash buckets and rescore them with the original vectors. |
+
+For users with edit access, the library refreshes when it opens, before each search and when a workflow reads from it. A changed project document gets a new revision. A document that leaves the project drops out of active search. Manual additions and edits stay in the library.
+
+With a local embedding model configured, select **Use local neural embeddings** and search. Calder prepares missing passage vectors on that first search and reuses them on subsequent searches. Opening the library uses no model calls.
 
 **Exact is the default at every size.** The dropdown controls the current library search. To change the server default, set `CALDER_LIBRARY_SEARCH=hnsw` in `.env` and restart the Python server or run `docker compose up -d --wait workspace` for the containerized server. Reopen the library to see the selection. Designer and team workflows inherit this setting when their source is the vector library. Model assignments and evaluation retrieval methods are separate controls.
 
@@ -433,7 +437,7 @@ For a fast business check, run `python -B -m unittest test_rollout -q`. The test
 | --- | --- |
 | The server reports storage unavailable | Check `docker compose ps` and `docker compose logs --tail 50 postgres redis`. Confirm the original `.env` credentials and [connection settings](calder/operations.md). Check `/healthz` once the server starts. |
 | Startup reports missing PostgreSQL extensions | Follow the [upgrade guide](calder/operations.md#upgrade-from-the-pgvector-image). Preserve the old volume and restore its application schemas into the fresh TimescaleDB stack. |
-| An indexed search rejects the embedding dimension | Select **Exact** or **Multi-probe LSH** for dimensions other than 384 or 768. After changing the embedding model, use a distinct model ID and reindex all active sources. |
+| An indexed search rejects the embedding dimension | Select **Exact** or **Multi-probe LSH** for dimensions other than 384 or 768. When you change the embedding model, give it a distinct ID and restart the server. Your next neural search prepares the new vectors. |
 | Port 48850 is occupied | Use `python -B run.py --port 48860` or set `CALDER_HTTP_PORT=48860` in `.env` and rerun Compose. Open the suite on the new port. |
 | A previous case looks empty | Use the same workspace schema, browser profile, hostname and account. Switching from `127.0.0.1` to `localhost` changes the browser’s cookie scope. |
 | The preview says Offline | Check **Settings → Models**, save the assignments, then submit a question. A preview does not start inference. |

@@ -13,7 +13,7 @@ globalThis.CalderLibrary=(()=>{
   async function mount(element,project,catalog){
     const session=Symbol()
     element.librarySession=session
-    element.innerHTML='<div class="lib-panel"><p role="status">Opening the project index…</p></div>'
+    element.innerHTML='<div class="lib-panel"><p role="status">Checking for project updates…</p></div>'
     const api=async(action,data={})=>{
       const r=await fetch('/lab/api/library',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({project,action,...data})})
       const body=await r.json()
@@ -31,9 +31,11 @@ globalThis.CalderLibrary=(()=>{
       <p class="lib-notice" role="status"></p>
       <div class="lib-grid">
         <section class="panel">
-          <h2>Indexed documents</h2>
-          ${status.neural?`<label class="row lib-check"><input type="checkbox" name="neural">Use local neural embeddings</label><small>${esc(status.neural)} · Index all sources before neural search. Each batch or query uses local model quota.</small>`:'<p class="muted">Offline · signed word and trigram vectors</p>'}
-          ${status.editable?`<div class="row"><button class="primary" data-action="seed">Index project</button><button class="line" data-action="new">Add document</button></div>`:''}
+          <div>
+            <div class="row split"><h2>Indexed documents</h2>
+              ${status.editable?'<button class="line" data-action="new">Add document</button>':''}</div>
+            <small>${status.editable?'Project documents refresh automatically when you open the library or search. Your edits are preserved.':'Read-only access to indexed documents.'}</small>
+          </div>
           <div class="lib-list"></div>
           <div class="lib-edit"></div>
         </section>
@@ -42,6 +44,7 @@ globalThis.CalderLibrary=(()=>{
           <label>Search mode<select name="mode">${Object.entries(modes).map(([id,[label]])=>
             `<option value="${id}"${id===status.default_mode?' selected':''}>${label}</option>`).join('')}</select></label>
           <small class="lib-mode"></small>
+          ${status.neural?'<div><label class="row lib-check"><input type="checkbox" name="neural">Use local neural embeddings</label><small class="lib-neural" hidden></small></div>':''}
           <form class="lib-search"><input aria-label="Search indexed passages" name="query" minlength="2" maxlength="320" required><button class="primary">Search</button></form>
           <div class="lib-results"></div>
           <div class="lib-training"></div>
@@ -56,23 +59,34 @@ globalThis.CalderLibrary=(()=>{
     function modeHint(){
       const mode=get('[name=mode]').value
       get('.lib-mode').textContent=modes[mode][1]+(mode==='exact'?'':' Approximate search can miss passages. Use Exact to check completeness.')
+      const hint=get('.lib-neural')
+      if(hint){
+        hint.hidden=!neural()
+        hint.textContent=status.editable
+          ?`The first search prepares missing embeddings with ${status.neural}. Each batch and query uses local model quota.`
+          :`Each query uses local model quota for ${status.neural}.`
+      }
     }
     modeHint()
     let busy=false,search=null,editor=null
-    async function task(fn){
+    async function task(fn,progress='Working…'){
       if(busy)return
       busy=true
       root.setAttribute('aria-busy','true')
       root.querySelector('.lib-grid').inert=true
-      notice('Working…')
-      try{await fn();if(get('.lib-notice').textContent==='Working…')notice('')}
+      notice(progress)
+      try{await fn();if(get('.lib-notice').textContent===progress)notice('')}
       catch(e){notice(e.message,true)}
       finally{busy=false;root.removeAttribute('aria-busy');get('.lib-grid').inert=false}
     }
     function draw(){
       const t=status.training
       get('.lib-summary').innerHTML=[['Documents',status.docs.length],['Indexed passages',status.chunks],['Reviews',t.reviews],['Corrections',t.corrected]].map(([label,value])=>`<div><small>${label}</small><b>${value}</b></div>`).join('')
-      get('.lib-list').innerHTML=status.docs.map((d,i)=>`<button data-action="inspect" data-index="${i}"><span><b>${esc(d.title)}</b><small>${esc(d.id)} · ${d.chunks} passage${d.chunks===1?'':'s'} · ${d.model?'Neural + offline':'Offline'}</small></span><em>v${d.rev}</em></button>`).join('')||'<p class="muted">Index the current project or add a document to start. Existing revisions are preserved.</p>'
+      get('.lib-list').innerHTML=status.docs.map(d=>`<button data-action="inspect" data-id="${esc(d.id)}"><span><b>${esc(d.title)}</b><small>${esc(d.id)} · ${d.managed?'Project':'Manual'} · ${d.chunks} passage${d.chunks===1?'':'s'} · ${d.model&&d.model===status.neural?'Neural + offline':'Offline'}</small></span><em>v${d.rev}</em></button>`).join('')||'<p class="muted">No documents available for this project.</p>'
+      // A search can change the active revision. Keep drafts bound to their original base.
+      if(editor&&!edit.querySelector('.lib-doc')&&!status.docs.some(d=>d.id===editor.id&&d.rev===editor.base)){
+        edit.innerHTML='';editor=null
+      }
       get('.lib-training').innerHTML=`<h2>Learning from feedback</h2>
         <p class="muted">${t.accepted} accepted · ${t.reviews-t.accepted} rejected · ${t.corrected} corrected</p>
         <table><thead><tr><th>Before each review</th><th>Original</th><th>Learned</th></tr></thead>
@@ -83,13 +97,14 @@ globalThis.CalderLibrary=(()=>{
     }
     function changed(out){
       status=out;draw();edit.innerHTML='';results.innerHTML='';search=editor=null
-      notice(`${out.change.changed} documents changed · ${out.change.computed} vectors computed · ${out.change.reused} vectors reused in changed documents`)
+      notice(out.change.changed?'Document saved and ready to search.':'Document already up to date.')
     }
-    async function inspect(index,version){
-      const d=status.docs[index]
+    async function inspect(id,version){
+      const d=status.docs.find(doc=>doc.id===id)
+      if(!d)return
       const [{history},doc]=await Promise.all([api('history',{id:d.id}),api('read',{id:d.id,rev:version||d.rev})])
       editor={...doc,base:d.rev}
-      edit.innerHTML=`<h3>${esc(doc.title)}</h3><select aria-label="Document revision" data-index="${index}">${history.map(h=>`<option value="${h.rev}" ${h.rev===doc.rev?'selected':''}>Version ${h.rev} · ${when(h.created)}</option>`).join('')}</select>
+      edit.innerHTML=`<h3>${esc(doc.title)}</h3><select aria-label="Document revision" data-id="${esc(d.id)}">${history.map(h=>`<option value="${h.rev}" ${h.rev===doc.rev?'selected':''}>Version ${h.rev} · ${when(h.created)}</option>`).join('')}</select>
         <p class="lib-body">${esc(doc.text)}</p>
         ${status.editable?`<button class="line" data-action="edit">${d.rev===doc.rev?'Edit current text':'Use this text in a new revision'}</button>`:''}`
     }
@@ -100,10 +115,14 @@ globalThis.CalderLibrary=(()=>{
         <label>Source ID<input required name="code" maxlength="96" value="${esc(doc.id)}" ${doc.id?'readonly':''}></label>
         <label>Title<input required name="title" maxlength="200" value="${esc(doc.title)}"></label>
         <label>Text<textarea required rows="7" maxlength="100000" name="body">${esc(doc.text)}</textarea></label>
-        <div class="row"><button class="primary">Index document</button><button type="button" data-action="cancel">Cancel</button></div></form>`
+        <div class="row"><button class="primary">Save document</button><button type="button" data-action="cancel">Cancel</button></div></form>`
     }
     async function run(){
+      search=null;results.innerHTML=''
       search=await api('search',{question:get('[name=query]').value,neural:neural(),mode:get('[name=mode]').value})
+      if(!search.library)throw Error('Restart the Calder server and reload this page to enable automatic indexing.')
+      status=search.library
+      draw()
       const hits=search.hits
       results.innerHTML=`<small>${modes[search.mode][0]} · ${search.scanned} of ${search.passages} passages scored · ${esc(search.engine)} · ranker v${search.generation}</small>`+
         (hits.map((h,i)=>`<article><div class="row split"><b>${i+1}. ${esc(h.title)}</b><em>${pct(h.score)} score</em></div>
@@ -119,7 +138,7 @@ globalThis.CalderLibrary=(()=>{
     }
     root.addEventListener('change',e=>{
       const field=e.target
-      if(field.matches('.lib-edit select'))task(()=>inspect(+field.dataset.index,+field.value))
+      if(field.matches('.lib-edit select'))task(()=>inspect(field.dataset.id,+field.value))
       if(field.type==='file'&&field.files.length)task(async()=>{
         const file=field.files[0]
         if(file.size>5000000)throw Error('Choose a file up to 5 MB.')
@@ -130,14 +149,13 @@ globalThis.CalderLibrary=(()=>{
         fields.body.value=body.text
         if(!fields.title.value)fields.title.value=file.name
       })
-      if(field.name==='mode')modeHint()
-      if(field.name==='neural'||field.name==='mode'){search=null;results.innerHTML=''}
+      if(field.name==='neural'||field.name==='mode'){modeHint();search=null;results.innerHTML=''}
     })
     root.addEventListener('submit',e=>{
       e.preventDefault()
       const f=e.target,fields=f.elements
-      if(f.matches('.lib-search'))task(run)
-      if(f.matches('.lib-doc'))task(async()=>changed(await api('upsert',{neural:neural(),docs:[{id:fields.code.value,title:fields.title.value,text:fields.body.value,base:editor.base||0}]})))
+      if(f.matches('.lib-search'))task(run,neural()?'Preparing embeddings and searching…':'Updating and searching project documents…')
+      if(f.matches('.lib-doc'))task(async()=>changed(await api('upsert',{docs:[{id:fields.code.value,title:fields.title.value,text:fields.body.value,base:editor.base||0}]})),'Saving document…')
       if(f.matches('.lib-review'))task(()=>rate(+f.dataset.index,-1,fields.correction.value,fields.note.value))
     })
     root.addEventListener('click',e=>{
@@ -145,8 +163,7 @@ globalThis.CalderLibrary=(()=>{
       if(!b||busy)return
       const i=Number(b.dataset.index)
       switch(b.dataset.action){
-        case 'seed': task(async()=>changed(await api('seed',{neural:neural()})));break
-        case 'inspect': task(()=>inspect(i));break
+        case 'inspect': task(()=>inspect(b.dataset.id));break
         case 'edit': form(editor);break
         case 'new': form();break
         case 'cancel':edit.innerHTML='';break

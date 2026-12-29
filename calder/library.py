@@ -1,5 +1,6 @@
 """Immutable source revisions, exact and indexed vector search, online ranking."""
 from collections import defaultdict
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from functools import lru_cache
 from hashlib import blake2s, sha256
@@ -142,13 +143,22 @@ class Index:
         with self.db.cursor(row_factory=dict_row) as cursor:
             return cursor.execute(sql, params).fetchall()
 
-    def heads(self,*,sizes=True):
-        length = "length(body)" if sizes else "0"
-        rows = self._records(f"""SELECT DISTINCT ON (id)
-            id,rev,epoch,digest,title,model,chunks,created,{length} AS size
-            FROM library_docs WHERE owner=%s AND project=%s
-            ORDER BY id, rev DESC""", self.scope)
+    def _latest(self, *, sizes=True):
+        length = "length(d.body)" if sizes else "0"
+        rows = self._records(f"""SELECT DISTINCT ON (d.id)
+            d.id,d.rev,greatest(d.epoch,s.epoch) AS epoch,d.digest,d.title,
+            coalesce(s.model,d.model,'') AS model,d.chunks,d.created,{length} AS size,
+            s.managed,coalesce(s.active,true) AS active
+            FROM library_docs d LEFT JOIN library_sources s USING(owner,project,id)
+            WHERE d.owner=%s AND d.project=%s ORDER BY d.id, d.rev DESC""", self.scope)
         return operations.documents(self.owner,self.project,rows)
+
+    def heads(self,*,sizes=True):
+        return [h for h in self._latest(sizes=sizes) if h["active"]]
+
+    def _epoch(self):
+        # Withdrawn sources also invalidate feedback on a previous result set.
+        return max((h["epoch"] for h in self._latest(sizes=False)), default=0)
 
     def model(self):
         row = self.db.execute("SELECT generation,weights FROM library_model WHERE scope=%s", (self.policy,)).fetchone()
@@ -186,16 +196,22 @@ class Index:
             raise ValueError("Revision unavailable.")
         return rows[0]
 
+    def _source(self, key, managed, active, epoch, model):
+        self.db.execute("""INSERT INTO library_sources(owner,project,id,managed,active,epoch,model)
+            VALUES (%s,%s,%s,%s,%s,%s,%s)
+            ON CONFLICT (owner,project,id) DO UPDATE SET managed=excluded.managed,
+                active=excluded.active,epoch=excluded.epoch,model=excluded.model""",
+            (*self.scope,key,managed,active,epoch,model))
+
     def upsert(self,docs,neural,seed=False):
-        if not isinstance(docs,list) or not 1 <= len(docs) <= 128:
+        if not isinstance(docs,list) or (not seed and not 1 <= len(docs) <= 128):
             raise ValueError("Add up to 128 documents per batch.")
-        heads = {h["id"]:h for h in self.heads()}
-        model = evidence.capabilities()["neural"] if neural else ""
-        if neural and (not model or model==OFFLINE):
-            raise ValueError("A local embedding model is required.")
-        seen,changes,pending,legacy = set(),[],{},{}
-        total = sum(h["size"] for h in heads.values())
-        old_count = 0
+        if neural:
+            operations.require(self.owner,"model")
+        storage.lock(self.db, "library", *self.scope)
+        heads = {h["id"]:h for h in self._latest()}
+        seen,changes,states = set(),[],{}
+        sizes = {k:h["size"] for k,h in heads.items() if h["active"]}
         for doc in docs:
             if not isinstance(doc,dict):
                 raise ValueError("Each source needs an ID, title and text.")
@@ -209,64 +225,100 @@ class Index:
             text = _string(doc.get("text"),100000)
             old = heads.get(key,{})
             digest = _hash(title,text)
-            if digest==old.get("digest") and (not neural or model==old.get("model")):
+            same = digest == old.get("digest")
+            if seed and old:
+                # Only adopt pre-upgrade text when it exactly matches the project.
+                # Explicit user edits always take precedence, even after a reset.
+                if old["managed"] is None:
+                    self._source(key,same,True,old["epoch"],old["model"])
+                    continue
+                if not old["managed"] or (same and old["active"]):
+                    continue
+                if same:
+                    states[key] = (True, True, old["model"])
+                    sizes[key] = old["size"]
+                    continue
+            if same and old["active"]:
                 continue
-            if seed and old and digest!=old["digest"]:
-                raise ValueError(f"{key} differs from your saved version. Review the document before replacing it.")
             rev = old.get("rev",0)
             if not seed and (type(doc.get("base",0)) is not int or rev!=doc.get("base",0)):
                 raise ValueError("Source changed. Open its current version before editing.")
-            total += len(text)-old.get("size",0)
-            blocks = []
-            for start,stop in _blocks(text):
-                passage = title+"\n"+text[start:stop]
-                code = _hash(passage)
-                blocks.append((start,stop,code))
-                for engine in [OFFLINE]+([model] if neural else []):
-                    params = (*self.scope,engine,code)
-                    found = self.db.execute("""SELECT 1 FROM library_lsh
-                        WHERE owner=%s AND project=%s AND model=%s AND key=%s AND bucket<256""",params).fetchone()
-                    if not found:
-                        found = self.db.execute("""SELECT vector::real[] FROM library_vectors
-                            WHERE owner=%s AND project=%s AND model=%s AND key=%s""",params).fetchone()
-                        if found:
-                            legacy[engine,code] = found[0]
-                    if found or (engine,code) in pending:
-                        old_count += 1
-                    else:
-                        pending[engine,code] = passage
-            changes.append((key,rev+1,digest,title,text,blocks))
-        if total > 2_000_000 or len(seen | set(heads)) > 1024:
+            changes.append((key,rev+1,digest,title,text))
+            states[key] = (seed, True, "")
+            sizes[key] = len(text)
+        if seed:
+            for key,h in heads.items():
+                if h["managed"] and h["active"] and key not in seen:
+                    states[key] = (True, False, h["model"])
+                    sizes.pop(key)
+        if sum(sizes.values())>2_000_000 or len(sizes)>1024:
             raise ValueError("Limit this library to 1,024 documents and two million current characters.")
-        if not changes:
-            return dict(changed=0,computed=0,reused=0)
-        remote = [k for k in pending if k[0]!=OFFLINE]
-        if len(remote)>256:
-            raise ValueError("Index at most 256 new neural passages per batch.")
-        vectors = {k:_vector(passage) for k,passage in pending.items() if k[0]==OFFLINE}
-        if remote:
-            vectors.update(zip(remote,evidence.embed(["search_document: "+pending[k] for k in remote]),strict=True))
-        packed = {k:_float32(v) for k,v in vectors.items()}
-        signatures = {k:_buckets(v) for k,v in (packed|legacy).items()}
-        # Expensive work completes before taking the write lock. Reject competing edits.
-        storage.lock(self.db, "library", *self.scope)
-        if heads != {h["id"]:h for h in self.heads()}:
-            raise ValueError("Another edit finished first. Refresh your library.")
-        epoch = self.db.execute("SELECT COALESCE(MAX(epoch),0)+1 FROM library_docs WHERE owner=%s AND project=%s",
-                                self.scope).fetchone()[0]
-        for (engine,code),values in packed.items():
-            self.db.execute("""INSERT INTO library_vectors(owner,project,model,key,vector) VALUES(%s,%s,%s,%s,%s::vector)
-                            ON CONFLICT DO NOTHING""",
-                            (*self.scope,engine,code,json.dumps(values,allow_nan=False)))
-        for (engine,code),keys in signatures.items():
-            self._postings(engine,code,keys)
-        for key,rev,digest,title,text,blocks in changes:
-            self.db.execute("INSERT INTO library_docs VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-                            (*self.scope,key,rev,epoch,digest,title,text,model,len(blocks),_now()))
-            with self.db.cursor() as cursor:
-                cursor.executemany("INSERT INTO library_chunks VALUES(%s,%s,%s,%s,%s,%s,%s)",
-                                   [(*self.scope,key,rev,*block) for block in blocks])
-        return dict(changed=len(changes),computed=len(vectors),reused=old_count)
+
+        computed = reused = 0
+        if states:
+            epoch = self.db.execute("""SELECT greatest(
+                (SELECT max(epoch) FROM library_docs WHERE owner=%s AND project=%s),
+                (SELECT max(epoch) FROM library_sources WHERE owner=%s AND project=%s),0)+1""",
+                (*self.scope,*self.scope)).fetchone()[0]
+            for key,rev,digest,title,text in changes:
+                blocks = []
+                for start,stop in _blocks(text):
+                    passage = title+"\n"+text[start:stop]
+                    code = _hash(passage)
+                    blocks.append((start,stop,code))
+                    exists = self.db.execute("""SELECT 1 FROM library_vectors
+                        WHERE owner=%s AND project=%s AND model=%s AND key=%s""",
+                        (*self.scope,OFFLINE,code)).fetchone()
+                    if exists:
+                        reused += 1
+                    else:
+                        self._store_vector(OFFLINE,code,_vector(passage))
+                        computed += 1
+                self.db.execute("INSERT INTO library_docs VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                                (*self.scope,key,rev,epoch,digest,title,text,"",len(blocks),_now()))
+                with self.db.cursor() as cursor:
+                    cursor.executemany("INSERT INTO library_chunks VALUES(%s,%s,%s,%s,%s,%s,%s)",
+                                       [(*self.scope,key,rev,*block) for block in blocks])
+            for key,(managed,active,model) in states.items():
+                self._source(key,managed,active,epoch,model)
+        if neural:
+            selected = [h for h in self.heads(sizes=False) if h["id"] in seen]
+            added, cached = self._prepare_neural(selected, evidence.capabilities()["neural"])
+            computed += added
+            reused += cached
+        return dict(changed=len(changes),computed=computed,reused=reused)
+
+    def _store_vector(self, engine, code, vector):
+        packed = _float32(vector)
+        self.db.execute("""INSERT INTO library_vectors(owner,project,model,key,vector)
+            VALUES(%s,%s,%s,%s,%s::vector)""",
+            (*self.scope,engine,code,json.dumps(packed,allow_nan=False)))
+        self._postings(engine,code,_buckets(packed))
+
+    def _prepare_neural(self, heads, engine):
+        """Fill missing vectors without minting new versions of unchanged text."""
+        if not engine or engine==OFFLINE:
+            raise ValueError("A local embedding model is required.")
+        missing = [h for h in heads if h["model"]!=engine]
+        if not missing:
+            return 0,0
+        operations.require(self.owner, "edit")
+        rows = self.db.execute("""SELECT DISTINCT ON (c.key) c.key, d.title,
+                substr(d.body,(c.start+1)::int,(c.stop-c.start)::int)
+            FROM library_chunks c JOIN library_docs d USING(owner,project,id,rev)
+            JOIN unnest(%s::text[],%s::bigint[]) AS active(id,rev) USING(id,rev)
+            WHERE c.owner=%s AND c.project=%s AND NOT EXISTS (
+                SELECT 1 FROM library_vectors v WHERE v.owner=c.owner AND v.project=c.project
+                AND v.model=%s AND v.key=c.key) ORDER BY c.key""",
+            ([h["id"] for h in missing],[h["rev"] for h in missing],*self.scope,engine)).fetchall()
+        for start in range(0,len(rows),256):
+            batch = rows[start:start+256]
+            vectors = evidence.embed(["search_document: "+title+"\n"+text for _,title,text in batch])
+            for (code,_,_),vector in zip(batch,vectors,strict=True):
+                self._store_vector(engine,code,vector)
+        for h in missing:
+            self._source(h["id"],bool(h["managed"]),True,h["epoch"],engine)
+        return len(rows),sum(h["chunks"] for h in missing)-len(rows)
 
     def _postings(self,engine,code,keys):
         self.db.execute("""INSERT INTO library_lsh
@@ -317,7 +369,7 @@ class Index:
                 WHERE v.owner=%s AND v.project=%s AND v.model=%s
                 AND vector_dims(v.vector)<>%s LIMIT 1""", (*active,*self.scope,engine,len(query))).fetchone()
             if mismatch:
-                raise ValueError("The embedding dimension changed. Use a new model ID and reindex.")
+                raise ValueError("The embedding dimension changed. Use a new model ID, restart Calder and search again.")
         params = (*self.scope, engine, *active, *self.scope, json.dumps(query,allow_nan=False), max(48,8*limit))
         # Limit planner and search settings to this read-only candidate lookup.
         # The normal SQL reranker and any caller transactions retain their settings.
@@ -344,13 +396,17 @@ class Index:
         if mode not in SEARCH_MODES:
             raise ValueError("Select exact, lsh, hnsw or diskann search.")
         question = _string(question,320,2)
-        heads = self.heads(sizes=False)
+        if neural:
+            operations.require(self.owner,"model")
+            storage.lock(self.db, "library", *self.scope)
+        latest = self._latest(sizes=False)
+        heads = [h for h in latest if h["active"]]
         generation,weights = self.model()
         if not heads:
-            raise ValueError("Index project documents or add a source first.")
+            raise ValueError("No documents are available for this project.")
         engine = evidence.capabilities()["neural"] if neural else OFFLINE
-        if neural and (not engine or engine==OFFLINE or any(h["model"]!=engine for h in heads)):
-            raise ValueError("Index all active documents with the configured embedding model first.")
+        if neural:
+            self._prepare_neural(heads,engine)
         query = evidence.embed(["search_query: "+question])[0] if neural else _vector(question)
         candidates = None
         if mode == "lsh":
@@ -392,7 +448,7 @@ class Index:
         for key,start,text,similarity in rows:
             scanned += 1
             if similarity is None:
-                raise ValueError("The embedding dimension changed. Use a new model ID and reindex.")
+                raise ValueError("The embedding dimension changed. Use a new model ID, restart Calder and search again.")
             h = headers[key]
             similarity = max(0,min(1,similarity))
             common = words & tokens(h["title"]+" "+text+" "+key)
@@ -410,7 +466,7 @@ class Index:
         hits = evidence.guard(question,sorted(matches,key=lambda h:-h["score"]),limit)
         baseline = evidence.guard(question,sorted(matches,key=lambda h:-h["prior"]),limit)
         query_id = None
-        epoch = max(h["epoch"] for h in heads)
+        epoch = max(h["epoch"] for h in latest)
         if record and hits:
             query_id = token_hex(12)
             ranks = {h["id"]:i for i,h in enumerate(baseline,1)}
@@ -441,7 +497,7 @@ class Index:
         row = rows[0] if rows else None
         generation,weights = self.model()
         if (not row or row["generation"]!=generation or
-                row["epoch"]!=max((h["epoch"] for h in self.heads()),default=0)):
+                row["epoch"]!=self._epoch()):
             raise ValueError("Search again to rate the latest results.")
         candidates = json.loads(row["candidates"])
         ids = [c["id"] for c in candidates]
@@ -464,6 +520,32 @@ class Index:
             (self.policy,generation+1,json.dumps(new)))
 
 
+@contextmanager
+def _library(lab, owner, project, *, refresh, neural=False):
+    """Read project data before checking out a library connection from the same pool."""
+    from .lab import sample
+    sync = refresh and operations.allow(owner,"edit")
+    for _ in range(3):
+        if sync:
+            source = lab.capture(owner,project,None) if lab.capture else sample(project,None)
+            docs = operations.documents(owner,project,source["docs"])
+        with storage.connect(lab.database, owner=owner) as db, operations.bind(owner):
+            index = Index(db,owner,project)
+            change = None
+            if sync:
+                storage.lock(db, "library", owner, project)
+                if lab.capture:
+                    # Don't let a slow capture roll back a newer application's records.
+                    row = db.execute('SELECT revision FROM cases WHERE "user"=%s AND product=%s',
+                                     (owner,project)).fetchone()
+                    if row and row[0] > source["version"]:
+                        continue
+                change = index.upsert(docs,neural,seed=True)
+            yield index,change
+            return
+    raise ValueError("Project records are changing. Try the search again.")
+
+
 def handle(lab,owner,body):
     if not isinstance(body,dict):
         raise ValueError("Pass a library request.")
@@ -474,8 +556,12 @@ def handle(lab,owner,body):
         raise ValueError("Choose true or false for local embeddings.")
     if neural:
         operations.require(owner,"model")
-    with storage.connect(lab.database, owner=owner) as db, operations.bind(owner):
-        index = Index(db,owner,project)
+    if action in ("upsert","seed","feedback"):
+        operations.require(owner,"edit")
+    if action in ("search","upsert","seed"):
+        operations.guard(owner,dict(action="run",project=project))
+    with _library(lab,owner,project,refresh=action in ("status","search","seed"),
+                  neural=action=="seed" and neural) as (index,change):
         if action=="status":
             result = index.status()
         elif action=="history":
@@ -483,21 +569,15 @@ def handle(lab,owner,body):
         elif action=="read":
             result = index.read(body.get("id"),body.get("rev"))
         elif action=="search":
-            operations.guard(owner,dict(action="run",project=project))
             result = index.search(body.get("question"),neural,mode=body.get("mode",default_mode()))
+            result["library"] = index.status()
         elif action in ("upsert","seed","feedback"):
-            operations.require(owner,"edit")
             if action=="feedback":
                 index.feedback(body)
                 result = index.status()
             else:
-                operations.guard(owner,dict(action="run",project=project))
-                docs = body.get("docs")
-                if action=="seed":
-                    from .lab import sample
-                    source = lab.capture(owner,project,None) if lab.capture else sample(project,None)
-                    docs = operations.documents(owner,project,source["docs"])
-                change = index.upsert(docs,neural,action=="seed")
+                if action=="upsert":
+                    change = index.upsert(body.get("docs"),neural)
                 result = dict(index.status(),change=change)
             operations._audit(owner,"library."+action,project)
         else:
@@ -508,8 +588,7 @@ def handle(lab,owner,body):
 def snapshot(lab,owner,project,question):
     """Designer reserves the run. Freeze retrieved passages, never call a model here."""
     _scope(lab,owner,project)
-    with storage.connect(lab.database, owner=owner) as db:
-        index = Index(db,owner,project)
+    with _library(lab,owner,project,refresh=True) as (index,_):
         result = index.search(question,record=False,limit=12)
         if not result["hits"]:
             raise ValueError("No indexed passages support this question. Check the source IDs.")
