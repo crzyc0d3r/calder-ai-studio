@@ -1,7 +1,6 @@
 """Shared chain journal and trace stream for both editions of Calder AI Studio."""
-from contextlib import closing
 import json
-import sqlite3
+from . import storage
 from threading import Lock
 
 import studio
@@ -76,15 +75,14 @@ def dispatch(handler,lab,read,body):
     if not isinstance(project,str) or project not in lab.projects:
         raise ValueError("Unknown project.")
     owner=handler.user
-    with closing(sqlite3.connect(lab.database,timeout=6)) as db:
-        studio.ensure_journal(db)
+    with storage.connect(lab.database, owner=owner) as db:
         if action in ("load","agents"):
             saved=studio.load(db,owner,project,body.get("id"))
             if action=="load":
                 return handler.send(saved["run"])
             def transfer(emit=None):
                 return _transfer(lab,owner,project,saved,body.get("config"),emit)
-            db.close()  # Transfer uses its own connection. Release the archive before replying.
+            db.commit()  # End the read transaction before starting a transfer.
             return stream(handler,transfer) if body.get("stream") is True else telemetry.reply(handler,transfer())
         if action=="history":
             return handler.send(dict(runs=studio.recent(db,owner,project)))
@@ -115,6 +113,6 @@ def dispatch(handler,lab,read,body):
         if "question" not in body:
             raise ValueError("Provide a question.")
         def execute(emit):
-            with db:
+            with db.transaction():
                 return studio.execute(db,owner,project,case,body,"Studio",on_event=emit)
         return stream(handler,execute)

@@ -1,9 +1,9 @@
 """Operational evidence for the shared chain and agent readers."""
 from importlib import import_module
 from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
+from calder.testing import workspace
 from research import investigate, scope
 
 
@@ -34,8 +34,8 @@ class ProductScopeTests(unittest.TestCase):
         case = self.case()
         chain = investigate(self.slug, question, case)
         self.assertIn(record_id, [doc["id"] for doc in chain["sources"]])
-        with TemporaryDirectory() as temp:
-            lab = build(Path(temp) / "lab.db", {self.slug: self.product}, lambda *_: case)
+        with workspace() as database:
+            lab = build(database, {self.slug: self.product}, lambda *_: case)
             agent = lab.open("tester", self.slug, dict(action="preview", question=question,
                                                       config=dict(model="offline")))
             self.assertIn(record_id, [doc["id"] for doc in agent["result"]["hits"]])

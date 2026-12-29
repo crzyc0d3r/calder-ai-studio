@@ -1,17 +1,15 @@
 """Reconcile model usage with actual provider invocations across the Studio."""
-from contextlib import closing
 from http.server import ThreadingHTTPServer
 from io import BytesIO
 import json
 import os
-from pathlib import Path
-import sqlite3
-from tempfile import TemporaryDirectory
 from threading import Thread
 import unittest
 from unittest.mock import patch
 from urllib.request import build_opener, HTTPCookieProcessor, Request
 
+from calder import storage
+from calder.testing import server_workspace, workspace
 from calder import usage
 from calder.__main__ import Handler
 from calder.lab import Workbench
@@ -53,11 +51,11 @@ class MeterTests(unittest.TestCase):
     def test_recent_limit_keeps_lifetime_totals_and_owner_project_boundaries(self):
         rows=usage.measured([dict(calls=[dict(kind="model",inputs={"profile":"m"},
                        outputs={"usage":{"total_tokens":13},"cost_usd":PRICE})])])
-        with closing(sqlite3.connect(":memory:")) as db:
+        with workspace() as database, storage.connect(database) as db:
             for i in range(27):
-                usage.save(db,"a","project","chain",str(i),f"{i:02d}",rows)
-            usage.save(db,"b","project","chain","1","99",rows)
-            usage.save(db,"a","other","agents","1","99",rows)
+                usage.save(db,"a","project","chain",str(i),f"2026-01-{i+1:02d}T00:00:00Z",rows)
+            usage.save(db,"b","project","chain","1","2026-02-01T00:00:00Z",rows)
+            usage.save(db,"a","other","agents","1","2026-02-01T00:00:00Z",rows)
             ledger=usage.history(db,"a","project")
             self.assertEqual((ledger["calls"],ledger["runs"],ledger["total"]),(27,27,351))
             self.assertEqual(len(ledger["recent"]),25)
@@ -75,10 +73,9 @@ class Stream(BytesIO):
 
 class StudioUsageTests(unittest.TestCase):
     def setUp(self):
-        folder=self.enterContext(TemporaryDirectory())
         self.enterContext(patch.dict(os.environ, CALDER_MODEL="coordinator", CALDER_OLLAMA_MODEL="",
                                      CALDER_PROVIDERS_JSON=json.dumps([PROFILE])))
-        self.lab=Workbench(Path(folder)/"usage.sqlite3")
+        self.lab=Workbench(self.enterContext(server_workspace()))
         self.provider=self.enterContext(patch("calder.providers.HTTPConnection")).return_value
         self.provider.getresponse.side_effect=self.response
 

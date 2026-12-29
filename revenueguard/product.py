@@ -1,5 +1,4 @@
 """Reconcile signed work against customer invoices, credits and site-specific terms."""
-import sqlite3
 import csv
 import io
 import re
@@ -27,12 +26,10 @@ def initial():
 
 
 def report(state):
-    with sqlite3.connect(":memory:") as conn:
-        conn.execute("CREATE TABLE lines(site INTEGER, cents INTEGER, ref TEXT)")
-        conn.executemany("INSERT INTO lines VALUES(:site,:cents,:ref)", state["invoices"]+state["postings"])
-        billed = {site:(amount,refs) for site,amount,refs in conn.execute(
-            "SELECT site,sum(cents),group_concat(ref,', ') FROM lines GROUP BY site")}
-    conn.close()
+    billed = {}
+    for line in (*state["invoices"], *state["postings"]):
+        amount, refs = billed.get(line["site"], (0, ""))
+        billed[line["site"]] = (amount + line["cents"], ", ".join(filter(None, (refs, line["ref"]))))
     rows = []
     for work in state["orders"]:
         site = work["site"]

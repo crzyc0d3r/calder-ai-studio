@@ -1,6 +1,12 @@
 'use strict'
 globalThis.CalderLibrary=(()=>{
   const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
+  const modes={
+    exact:['Exact','Scores all current passages you can access.'],
+    hnsw:['HNSW','Uses a graph index to find candidates quickly.'],
+    diskann:['StreamingDiskANN','Uses a compressed index and rescores nearby vectors.'],
+    lsh:['Multi-probe LSH','Searches nearby vector buckets.']
+  }
   const decimal=x=>x==null?'—':x.toFixed(3)
   const pct=x=>Math.round(x*100)+'%'
   const when=s=>new Date(s).toLocaleString()
@@ -33,8 +39,9 @@ globalThis.CalderLibrary=(()=>{
         </section>
         <section class="panel">
           <h2>Search and review</h2>
-          <label>Search mode<select name="mode"><option value="exact">Exact · search every passage</option><option value="lsh">Approximate · multi-probe LSH</option></select></label>
-          <small class="lib-mode" hidden>Approximate lookup uses nearby vector buckets to narrow the search. It can miss documents. Use exact search to check completeness.</small>
+          <label>Search mode<select name="mode">${Object.entries(modes).map(([id,[label]])=>
+            `<option value="${id}"${id===status.default_mode?' selected':''}>${label}</option>`).join('')}</select></label>
+          <small class="lib-mode"></small>
           <form class="lib-search"><input aria-label="Search indexed passages" name="query" minlength="2" maxlength="320" required><button class="primary">Search</button></form>
           <div class="lib-results"></div>
           <div class="lib-training"></div>
@@ -46,6 +53,11 @@ globalThis.CalderLibrary=(()=>{
     const neural=()=>!!get('[name=neural]')?.checked
     const results=get('.lib-results'),edit=get('.lib-edit')
     get('[name=query]').value=catalog.projects[project].question||''
+    function modeHint(){
+      const mode=get('[name=mode]').value
+      get('.lib-mode').textContent=modes[mode][1]+(mode==='exact'?'':' Approximate search can miss passages. Use Exact to check completeness.')
+    }
+    modeHint()
     let busy=false,search=null,editor=null
     async function task(fn){
       if(busy)return
@@ -93,7 +105,7 @@ globalThis.CalderLibrary=(()=>{
     async function run(){
       search=await api('search',{question:get('[name=query]').value,neural:neural(),mode:get('[name=mode]').value})
       const hits=search.hits
-      results.innerHTML=`<small>${search.mode==='lsh'?'Multi-probe LSH':'Exact'} · ${search.scanned} of ${search.passages} passages scored · ${esc(search.engine)} · ranker v${search.generation}</small>`+
+      results.innerHTML=`<small>${modes[search.mode][0]} · ${search.scanned} of ${search.passages} passages scored · ${esc(search.engine)} · ranker v${search.generation}</small>`+
         (hits.map((h,i)=>`<article><div class="row split"><b>${i+1}. ${esc(h.title)}</b><em>${pct(h.score)} score</em></div>
         <small>${esc(h.id)} · v${h.rev} · character ${h.start+1} · cosine ${decimal(h.cosine)} · coverage ${pct(h.coverage)}</small>
         <p class="lib-body">${esc(h.text)}</p>
@@ -118,7 +130,7 @@ globalThis.CalderLibrary=(()=>{
         fields.body.value=body.text
         if(!fields.title.value)fields.title.value=file.name
       })
-      if(field.name==='mode')get('.lib-mode').hidden=field.value!=='lsh'
+      if(field.name==='mode')modeHint()
       if(field.name==='neural'||field.name==='mode'){search=null;results.innerHTML=''}
     })
     root.addEventListener('submit',e=>{

@@ -1,11 +1,9 @@
 """Standalone workbench. The app adapter supplies read-only snapshots."""
-from contextlib import closing
 from datetime import datetime, timezone
-from pathlib import Path
 from secrets import token_hex
 import json
 import os
-import sqlite3
+from . import storage
 import zlib
 
 from . import providers, usage, operations
@@ -46,7 +44,7 @@ def _recall(memory,question):
 def _read(db, owner, project, key):
     if not isinstance(key,str) or len(key)!=24:
         raise ValueError("Invalid experiment reference.")
-    row=db.execute("SELECT data FROM calder_runs WHERE owner=? AND project=? AND id=?",
+    row=db.execute("SELECT data FROM calder_runs WHERE owner=%s AND project=%s AND id=%s",
                    (owner,project,key)).fetchone()
     if not row:
         raise ValueError("This experiment is unavailable.")
@@ -55,7 +53,7 @@ def _read(db, owner, project, key):
 
 def _save(db,owner,project,case,state,key,parent,created):
     data=zlib.compress(json.dumps([case,state],allow_nan=False).encode())
-    db.execute("INSERT INTO calder_runs VALUES(?,?,?,?,?,?,?,?,?,?)",
+    db.execute("INSERT INTO calder_runs VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
         (key,owner,project,created,case["version"],parent,state["status"],
          state["question"],state["method"],data))
 
@@ -63,7 +61,7 @@ def _save(db,owner,project,case,state,key,parent,created):
 def _runs(db,owner,project):
     keys=("id","created","version","parent","status","question","method")
     rows=db.execute("""SELECT id,created,version,parent,status,question,method FROM calder_runs
-        WHERE owner=? AND project=? ORDER BY created DESC LIMIT 50""",(owner,project))
+        WHERE owner=%s AND project=%s ORDER BY created DESC LIMIT 50""",(owner,project))
     return [dict(zip(keys,r)) for r in rows]
 
 
@@ -83,7 +81,7 @@ def library(case, supplement):
 
 class Workbench:
     def __init__(self, database, projects=None, capture=None):
-        self.database=Path(database)
+        self.database=storage.schema_name(database)
         self.projects=projects or {"atlas":DEMO}
         self.capture=capture
 
@@ -95,19 +93,14 @@ class Workbench:
         """Return the current session's archived case as a chain data source."""
         if not isinstance(project,str) or project not in self.projects:
             raise ValueError("Unknown workspace.")
-        with closing(sqlite3.connect(self.database,timeout=6)) as db:
-            if not db.execute("SELECT 1 FROM sqlite_master WHERE name='calder_runs'").fetchone():
-                raise ValueError("This experiment is unavailable.")
+        with storage.connect(self.database, owner=owner) as db:
             case,state=_read(db,owner,project,key)
         return dict(case,question=state["question"],agent_parent=key)
 
     def open(self,owner,project,body,*,on_event=None):
         if not isinstance(body,dict) or not isinstance(project,str) or project not in self.projects:
             raise ValueError("Unknown workspace.")
-        with closing(sqlite3.connect(self.database,timeout=6)) as db,db:
-            db.execute("""CREATE TABLE IF NOT EXISTS calder_runs(
-                id TEXT PRIMARY KEY,owner TEXT,project TEXT,created TEXT,version INTEGER,
-                parent TEXT,status TEXT,question TEXT,method TEXT,data BLOB)""")
+        with storage.connect(self.database, owner=owner) as db:
             db.execute("CREATE INDEX IF NOT EXISTS calder_history ON calder_runs(owner,project,created DESC)")
             return self._dispatch(db,owner,project,body,on_event)
 

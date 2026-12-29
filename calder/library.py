@@ -1,6 +1,5 @@
-"""Immutable source revisions, disk-backed exact and multi-probe vector search, online ranking."""
+"""Immutable source revisions, exact and indexed vector search, online ranking."""
 from collections import defaultdict
-from contextlib import closing
 from datetime import datetime, timezone
 from functools import lru_cache
 from hashlib import blake2s, sha256
@@ -9,36 +8,49 @@ import math
 from random import Random
 import re
 from secrets import token_hex
-import sqlite3
-import struct
+from struct import pack, unpack
 
-from . import evidence, learning, operations
+from psycopg import sql
+from psycopg.rows import dict_row
+
+from . import evidence, learning, operations, storage
 from .evaluation import tokens
 
 OFFLINE = "signed-subword-384-v1"
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS library_docs(
- owner TEXT,project TEXT,id TEXT,rev INTEGER,epoch INTEGER,digest TEXT,title TEXT,body TEXT,
- model TEXT,chunks INTEGER,created TEXT,PRIMARY KEY(owner,project,id,rev));
-CREATE TABLE IF NOT EXISTS library_chunks(
- owner TEXT,project TEXT,id TEXT,rev INTEGER,start INTEGER,stop INTEGER,key TEXT,
- PRIMARY KEY(owner,project,id,rev,start));
-CREATE TABLE IF NOT EXISTS library_vectors(
- owner TEXT,project TEXT,model TEXT,key TEXT,vector BLOB,PRIMARY KEY(owner,project,model,key));
-CREATE INDEX IF NOT EXISTS library_chunks_vector ON library_chunks(owner,project,key,id,rev,start);
-CREATE TABLE IF NOT EXISTS library_lsh(
- owner TEXT,project TEXT,model TEXT,bucket INTEGER,key TEXT,
- PRIMARY KEY(owner,project,model,bucket,key)) WITHOUT ROWID;
-CREATE INDEX IF NOT EXISTS library_lsh_keys ON library_lsh(owner,project,model,key) WHERE bucket<256;
-CREATE TABLE IF NOT EXISTS library_lsh_ready(scope TEXT,model TEXT,PRIMARY KEY(scope,model));
-CREATE TABLE IF NOT EXISTS library_queries(
- scope TEXT,id TEXT PRIMARY KEY,epoch INTEGER,generation INTEGER,question TEXT,candidates TEXT);
-CREATE TABLE IF NOT EXISTS library_model(
- scope TEXT PRIMARY KEY,generation INTEGER,weights TEXT);
-CREATE TABLE IF NOT EXISTS library_reviews(
- scope TEXT,generation INTEGER,query TEXT UNIQUE,id TEXT,rating INTEGER,correction TEXT,note TEXT,
- prior_loss REAL,loss REAL,prior_rank INTEGER,rank INTEGER,created TEXT,PRIMARY KEY(scope,generation));
-"""
+SEARCH_MODES = ("exact", "lsh", "hnsw", "diskann")
+INDEX_DIMS = (384, 768)
+
+
+def default_mode():
+    mode = storage._get("CALDER_LIBRARY_SEARCH", "exact")
+    if mode not in SEARCH_MODES:
+        raise ValueError("Set CALDER_LIBRARY_SEARCH to exact, lsh, hnsw or diskann.")
+    return mode
+
+
+def _ann_query(mode, dimensions):
+    """Use the expression indexed by the requested access method, in ascending distance order."""
+    if dimensions not in INDEX_DIMS:
+        raise ValueError("Indexed search supports 384 or 768 dimensions. Choose Exact or LSH for this model.")
+    size = sql.Literal(dimensions)
+    if mode == "hnsw":
+        field = sql.SQL("v.vector::vector({})").format(size)
+    elif mode == "diskann":
+        field = sql.Identifier("v", f"disk_{dimensions}")
+    else:
+        raise ValueError("Select HNSW or DiskANN.")
+    # Test membership before LIMIT. Revisions and access policies may select
+    # only a handful of the vectors sharing an index with other workspaces.
+    return sql.SQL("""
+        SELECT v.key FROM library_vectors v
+        WHERE v.owner=%s AND v.project=%s AND v.model=%s AND vector_dims(v.vector)={}
+          AND (v.key IN (
+              SELECT c.key FROM library_chunks c
+              JOIN unnest(%s::text[], %s::bigint[]) AS active(id,rev) USING(id,rev)
+              WHERE c.owner=%s AND c.project=%s
+          )) IS TRUE
+        ORDER BY {} <#> %s::vector LIMIT %s
+    """).format(size, field)
 
 
 def _now():
@@ -104,8 +116,10 @@ def _buckets(vector):
     return keys
 
 
-def _unpack(blob):
-    return struct.unpack(f"<{len(blob)//4}f",blob)
+def _float32(values):
+    """Use pgvector's single precision for repeatable projection signatures."""
+    spec = f"<{len(values)}f"
+    return unpack(spec, pack(spec, *values))
 
 
 def _scope(lab,owner,project):
@@ -120,52 +134,57 @@ class Index:
         self.db,self.owner,self.project = db,owner,project
         self.scope = (owner,project)
         self.policy = _hash(owner,project,sorted((getattr(owner,"docs",None) or {}).get(project,["*"])))
-        db.row_factory = sqlite3.Row
-        db.executescript(SCHEMA)
+        # Bind this exact document allowlist only for the current transaction.
+        db.execute("""SELECT set_config('calder.library_owner', %s, true),
+                             set_config('calder.library_scope', %s, true)""", (str(owner), self.policy))
+
+    def _records(self, sql, params):
+        with self.db.cursor(row_factory=dict_row) as cursor:
+            return cursor.execute(sql, params).fetchall()
 
     def heads(self,*,sizes=True):
         length = "length(body)" if sizes else "0"
-        rows = self.db.execute(f"""SELECT id,rev,epoch,digest,title,model,chunks,created,{length} AS size
-            FROM library_docs AS d WHERE owner=? AND project=? AND rev=(
-              SELECT MAX(rev) FROM library_docs WHERE owner=d.owner AND project=d.project AND id=d.id)
-            ORDER BY id""",self.scope)
-        return operations.documents(self.owner,self.project,[dict(r) for r in rows])
+        rows = self._records(f"""SELECT DISTINCT ON (id)
+            id,rev,epoch,digest,title,model,chunks,created,{length} AS size
+            FROM library_docs WHERE owner=%s AND project=%s
+            ORDER BY id, rev DESC""", self.scope)
+        return operations.documents(self.owner,self.project,rows)
 
     def model(self):
-        row = self.db.execute("SELECT generation,weights FROM library_model WHERE scope=?", (self.policy,)).fetchone()
+        row = self.db.execute("SELECT generation,weights FROM library_model WHERE scope=%s", (self.policy,)).fetchone()
         return (row[0],json.loads(row[1])) if row else (0,{})
 
     def status(self):
         heads = self.heads()
-        summary = dict(self.db.execute("""SELECT COUNT(*) AS reviews,
+        summary, = self._records("""SELECT COUNT(*) AS reviews,
             COUNT(CASE WHEN rating=1 THEN 1 END) AS accepted,
             COUNT(CASE WHEN correction<>'' THEN 1 END) AS corrected, AVG(loss) AS loss,
             AVG(prior_loss) AS prior_loss, COUNT(rank) AS labeled,
-            AVG(CASE WHEN prior_rank=0 THEN 0 ELSE 1.0/prior_rank END) AS prior_mrr,
-            AVG(1.0/rank) AS mrr FROM library_reviews WHERE scope=?""",
-            (self.policy,)).fetchone())
-        recent = self.db.execute("""SELECT r.id,r.rating,r.correction,r.note,r.created,q.question
+            AVG(CASE WHEN prior_rank=0 THEN 0 ELSE 1::float8/prior_rank END) AS prior_mrr,
+            AVG(1::float8/rank) AS mrr FROM library_reviews WHERE scope=%s""",
+            (self.policy,))
+        recent = self._records("""SELECT r.id,r.rating,r.correction,r.note,r.created,q.question
             FROM library_reviews r JOIN library_queries q ON q.id=r.query
-            WHERE r.scope=? ORDER BY r.generation DESC LIMIT 5""",(self.policy,))
-        return dict(docs=heads,chunks=sum(h["chunks"] for h in heads),training=summary,
-                    recent=[dict(r) for r in recent],editable=operations.allow(self.owner,"edit"),
+            WHERE r.scope=%s ORDER BY r.generation DESC LIMIT 5""",(self.policy,))
+        return dict(docs=heads,default_mode=default_mode(),chunks=sum(h["chunks"] for h in heads),training=summary,
+                    recent=recent,editable=operations.allow(self.owner,"edit"),
                     neural=evidence.capabilities()["neural"] if operations.allow(self.owner,"model") else "")
 
     def history(self,key):
         if not any(h["id"]==key for h in self.heads()):
             raise ValueError("Source unavailable.")
-        rows = self.db.execute("""SELECT rev,epoch,title,created,model,chunks,digest,length(body) AS size
-            FROM library_docs WHERE owner=? AND project=? AND id=? ORDER BY rev DESC LIMIT 100""",(*self.scope,key))
-        return dict(history=[dict(r) for r in rows])
+        rows = self._records("""SELECT rev,epoch,title,created,model,chunks,digest,length(body) AS size
+            FROM library_docs WHERE owner=%s AND project=%s AND id=%s ORDER BY rev DESC LIMIT 100""",(*self.scope,key))
+        return dict(history=rows)
 
     def read(self,key,rev):
         if type(rev) is not int or not any(h["id"]==key for h in self.heads()):
             raise ValueError("Source unavailable.")
-        row = self.db.execute("""SELECT id,rev,title,body AS text FROM library_docs
-            WHERE owner=? AND project=? AND id=? AND rev=?""",(*self.scope,key,rev)).fetchone()
-        if not row:
+        rows = self._records("""SELECT id,rev,title,body AS text FROM library_docs
+            WHERE owner=%s AND project=%s AND id=%s AND rev=%s""",(*self.scope,key,rev))
+        if not rows:
             raise ValueError("Revision unavailable.")
-        return dict(row)
+        return rows[0]
 
     def upsert(self,docs,neural,seed=False):
         if not isinstance(docs,list) or not 1 <= len(docs) <= 128:
@@ -206,10 +225,10 @@ class Index:
                 for engine in [OFFLINE]+([model] if neural else []):
                     params = (*self.scope,engine,code)
                     found = self.db.execute("""SELECT 1 FROM library_lsh
-                        WHERE owner=? AND project=? AND model=? AND key=? AND bucket<256""",params).fetchone()
+                        WHERE owner=%s AND project=%s AND model=%s AND key=%s AND bucket<256""",params).fetchone()
                     if not found:
-                        found = self.db.execute("""SELECT vector FROM library_vectors
-                            WHERE owner=? AND project=? AND model=? AND key=?""",params).fetchone()
+                        found = self.db.execute("""SELECT vector::real[] FROM library_vectors
+                            WHERE owner=%s AND project=%s AND model=%s AND key=%s""",params).fetchone()
                         if found:
                             legacy[engine,code] = found[0]
                     if found or (engine,code) in pending:
@@ -227,45 +246,48 @@ class Index:
         vectors = {k:_vector(passage) for k,passage in pending.items() if k[0]==OFFLINE}
         if remote:
             vectors.update(zip(remote,evidence.embed(["search_document: "+pending[k] for k in remote]),strict=True))
-        packed = {k:struct.pack(f"<{len(v)}f",*v) for k,v in vectors.items()}
-        signatures = {k:_buckets(_unpack(v)) for k,v in (packed|legacy).items()}
+        packed = {k:_float32(v) for k,v in vectors.items()}
+        signatures = {k:_buckets(v) for k,v in (packed|legacy).items()}
         # Expensive work completes before taking the write lock. Reject competing edits.
-        self.db.execute("BEGIN IMMEDIATE")
+        storage.lock(self.db, "library", *self.scope)
         if heads != {h["id"]:h for h in self.heads()}:
             raise ValueError("Another edit finished first. Refresh your library.")
-        epoch = self.db.execute("SELECT COALESCE(MAX(epoch),0)+1 FROM library_docs WHERE owner=? AND project=?",
+        epoch = self.db.execute("SELECT COALESCE(MAX(epoch),0)+1 FROM library_docs WHERE owner=%s AND project=%s",
                                 self.scope).fetchone()[0]
-        for (engine,code),blob in packed.items():
-            self.db.execute("INSERT OR IGNORE INTO library_vectors VALUES(?,?,?,?,?)",
-                            (*self.scope,engine,code,blob))
+        for (engine,code),values in packed.items():
+            self.db.execute("""INSERT INTO library_vectors(owner,project,model,key,vector) VALUES(%s,%s,%s,%s,%s::vector)
+                            ON CONFLICT DO NOTHING""",
+                            (*self.scope,engine,code,json.dumps(values,allow_nan=False)))
         for (engine,code),keys in signatures.items():
             self._postings(engine,code,keys)
         for key,rev,digest,title,text,blocks in changes:
-            self.db.execute("INSERT INTO library_docs VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            self.db.execute("INSERT INTO library_docs VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                             (*self.scope,key,rev,epoch,digest,title,text,model,len(blocks),_now()))
-            self.db.executemany("INSERT INTO library_chunks VALUES(?,?,?,?,?,?,?)",
-                                [(*self.scope,key,rev,*block) for block in blocks])
+            with self.db.cursor() as cursor:
+                cursor.executemany("INSERT INTO library_chunks VALUES(%s,%s,%s,%s,%s,%s,%s)",
+                                   [(*self.scope,key,rev,*block) for block in blocks])
         return dict(changed=len(changes),computed=len(vectors),reused=old_count)
 
     def _postings(self,engine,code,keys):
-        self.db.executemany("INSERT OR IGNORE INTO library_lsh VALUES(?,?,?,?,?)",
-                            [(*self.scope,engine,k,code) for k in keys])
+        self.db.execute("""INSERT INTO library_lsh
+            SELECT %s,%s,%s,bucket,%s FROM unnest(%s::integer[]) AS b(bucket)
+            ON CONFLICT DO NOTHING""", (*self.scope,engine,code,keys))
 
     def _backfill(self,engine,heads):
         """Upgrade old libraries once per access policy, without another embedding call."""
         marker = (self.policy,engine)
-        if self.db.execute("SELECT 1 FROM library_lsh_ready WHERE scope=? AND model=?",marker).fetchone():
+        if self.db.execute("SELECT 1 FROM library_lsh_ready WHERE scope=%s AND model=%s",marker).fetchone():
             return
-        for h in heads:
-            rows = self.db.execute("""SELECT DISTINCT v.key,v.vector FROM library_chunks c
-                JOIN library_vectors v USING(owner,project,key)
-                WHERE c.owner=? AND c.project=? AND c.id=? AND c.rev=? AND v.model=?
-                AND NOT EXISTS (SELECT 1 FROM library_lsh l WHERE l.owner=c.owner AND l.project=c.project
-                    AND l.model=v.model AND l.key=c.key AND l.bucket<256)""",
-                (*self.scope,h["id"],h["rev"],engine))
-            for key,blob in rows.fetchall():
-                self._postings(engine,key,_buckets(_unpack(blob)))
-        self.db.execute("INSERT OR IGNORE INTO library_lsh_ready VALUES(?,?)",marker)
+        rows = self.db.execute("""SELECT DISTINCT v.key,v.vector::real[] FROM library_chunks c
+            JOIN library_vectors v USING(owner,project,key)
+            JOIN unnest(%s::text[], %s::bigint[]) AS active(id,rev) USING(id,rev)
+            WHERE c.owner=%s AND c.project=%s AND v.model=%s
+            AND NOT EXISTS (SELECT 1 FROM library_lsh l WHERE l.owner=c.owner AND l.project=c.project
+                AND l.model=v.model AND l.key=c.key AND l.bucket<256)""",
+            ([h["id"] for h in heads], [h["rev"] for h in heads], *self.scope, engine))
+        for key,values in rows:
+            self._postings(engine,key,_buckets(values))
+        self.db.execute("INSERT INTO library_lsh_ready VALUES(%s,%s) ON CONFLICT DO NOTHING",marker)
 
     def _candidates(self,heads,engine,query,limit):
         self._backfill(engine,heads)
@@ -274,11 +296,10 @@ class Index:
         probes = [k^delta for k in keys for delta in (0,1,2,4,8,16,32,64,128)]
         active = {h["id"]:h["rev"] for h in heads}
         sql = """SELECT l.bucket,c.id,c.rev,c.start FROM library_lsh l
-            JOIN library_chunks c INDEXED BY library_chunks_vector USING(owner,project,key)
-            WHERE l.owner=? AND l.project=? AND l.model=? AND l.bucket IN ("""
+            JOIN library_chunks c USING(owner,project,key)
+            WHERE l.owner=%s AND l.project=%s AND l.model=%s AND l.bucket = ANY(%s::integer[])"""
         votes = defaultdict(int)
-        for bucket,key,rev,start in self.db.execute(sql+",".join("?" for _ in probes)+")",
-                                                     (*self.scope,engine,*probes)):
+        for bucket,key,rev,start in self.db.execute(sql,(*self.scope,engine,probes)):
             if active.get(key)==rev:
                 votes[key,start] += 3 if bucket in keys else 1
         starts = defaultdict(list)
@@ -286,9 +307,42 @@ class Index:
             starts[key].append(start)
         return starts
 
-    def search(self,question,neural=False,limit=8,record=True,mode="exact"):
-        if mode not in ("exact","lsh"):
-            raise ValueError("Select exact or lsh search.")
+    def _nearest(self, heads, engine, query, limit, mode):
+        query_sql = _ann_query(mode, len(query))
+        active = ([h["id"] for h in heads], [h["rev"] for h in heads])
+        if engine != OFFLINE:
+            mismatch = self.db.execute("""SELECT 1 FROM library_vectors v
+                JOIN library_chunks c USING(owner,project,key)
+                JOIN unnest(%s::text[],%s::bigint[]) AS active(id,rev) USING(id,rev)
+                WHERE v.owner=%s AND v.project=%s AND v.model=%s
+                AND vector_dims(v.vector)<>%s LIMIT 1""", (*active,*self.scope,engine,len(query))).fetchone()
+            if mismatch:
+                raise ValueError("The embedding dimension changed. Use a new model ID and reindex.")
+        params = (*self.scope, engine, *active, *self.scope, json.dumps(query,allow_nan=False), max(48,8*limit))
+        # Limit planner and search settings to this read-only candidate lookup.
+        # The normal SQL reranker and any caller transactions retain their settings.
+        with self.db.transaction(force_rollback=True):
+            self.db.execute("SET LOCAL enable_sort=off")
+            self.db.execute("SET LOCAL jit=off")
+            if mode == "hnsw":
+                self.db.execute("SET LOCAL hnsw.iterative_scan = 'strict_order'")
+                self.db.execute("SET LOCAL hnsw.ef_search = 100")
+            else:
+                self.db.execute("SET LOCAL diskann.query_search_list_size = 250")
+                self.db.execute("SET LOCAL diskann.query_rescore = 250")
+            selected = [row[0] for row in self.db.execute(query_sql, params)]
+        starts = defaultdict(list)
+        for key,offset in self.db.execute("""SELECT id,start FROM library_chunks
+            JOIN unnest(%s::text[], %s::bigint[]) AS active(id,rev) USING(id,rev)
+            WHERE owner=%s AND project=%s AND key=ANY(%s::text[])""", (*active,*self.scope,selected)):
+            starts[key].append(offset)
+        return starts
+
+    def search(self,question,neural=False,limit=8,record=True,mode=None):
+        if mode is None:
+            mode = default_mode()
+        if mode not in SEARCH_MODES:
+            raise ValueError("Select exact, lsh, hnsw or diskann search.")
         question = _string(question,320,2)
         heads = self.heads(sizes=False)
         generation,weights = self.model()
@@ -298,44 +352,61 @@ class Index:
         if neural and (not engine or engine==OFFLINE or any(h["model"]!=engine for h in heads)):
             raise ValueError("Index all active documents with the configured embedding model first.")
         query = evidence.embed(["search_query: "+question])[0] if neural else _vector(question)
-        candidates = self._candidates(heads,engine,query,limit) if mode=="lsh" else None
+        candidates = None
+        if mode == "lsh":
+            candidates = self._candidates(heads,engine,query,limit)
+        elif mode in ("hnsw", "diskann"):
+            candidates = self._nearest(heads,engine,query,limit,mode)
         references = evidence.references(question)
         scanned = 0
         words = tokens(question)
-        matches = []
+        # Send only authorized, current revisions and shortlisted offsets to SQL.
+        # Exact identifier hits retain every offset. Both embedding engines emit
+        # normalized vectors. A negative inner product also handles zero vectors.
+        targets = []
+        headers = {h["id"]:h for h in heads}
         for h in heads:
-            params = (*self.scope,h["id"],h["rev"],engine)
-            sql = """SELECT c.start,substr(d.body,c.start+1,c.stop-c.start) AS text,v.vector
-                FROM library_chunks c JOIN library_docs d USING(owner,project,id,rev)
-                JOIN library_vectors v USING(owner,project,key)
-                WHERE c.owner=? AND c.project=? AND c.id=? AND c.rev=? AND v.model=?"""
+            starts = None
             if candidates is not None and h["id"].upper() not in references:
                 starts = candidates.get(h["id"])
                 if not starts:
                     continue
-                sql += " AND c.start IN ("+",".join("?" for _ in starts)+")"
-                params += tuple(starts)
-            rows = self.db.execute(sql,params)
-            best = None
-            for start,text,packed in rows:
-                scanned += 1
-                if len(packed)!=4*len(query):
-                    raise ValueError("The embedding dimension changed. Use a new model ID and reindex.")
-                values = _unpack(packed)
-                similarity = max(0,min(1,sum(a*b for a,b in zip(query,values))))
-                common = words & tokens(h["title"]+" "+text+" "+h["id"])
-                if not common and (not neural or similarity<.55):
-                    continue
-                lexical = len(common)/max(1,len(words))
-                title = len(words & tokens(h["title"]))/max(1,len(words))
-                prior = .5*similarity+.4*lexical+.1*title
-                candidate = dict(id=h["id"],title=h["title"],rev=h["rev"],start=start,text=text,
-                                 cosine=similarity,coverage=lexical,heading=title,prior=prior)
-                if best is None or prior>best["prior"]:
-                    best = candidate
-            if best:
-                best["score"] = self.score(weights,question,best)
-                matches.append(best)
+            targets.append(dict(id=h["id"], rev=h["rev"], starts=starts))
+        rows = self.db.execute("""
+            WITH allowed AS (
+                SELECT * FROM jsonb_to_recordset(%s::jsonb)
+                    AS a(id text, rev bigint, starts bigint[])
+            )
+            SELECT c.id,c.start,substr(d.body,(c.start+1)::int,(c.stop-c.start)::int),
+                CASE WHEN vector_dims(v.vector)=%s
+                     THEN -(v.vector <#> %s::vector) END AS similarity
+            FROM allowed a
+            JOIN library_chunks c USING(id,rev)
+            JOIN library_docs d USING(owner,project,id,rev)
+            JOIN library_vectors v USING(owner,project,key)
+            WHERE c.owner=%s AND c.project=%s AND v.model=%s
+                AND (a.starts IS NULL OR c.start=ANY(a.starts))
+            ORDER BY c.id, c.start""",
+            (json.dumps(targets), len(query), json.dumps(query,allow_nan=False), *self.scope, engine))
+        winners = {}
+        for key,start,text,similarity in rows:
+            scanned += 1
+            if similarity is None:
+                raise ValueError("The embedding dimension changed. Use a new model ID and reindex.")
+            h = headers[key]
+            similarity = max(0,min(1,similarity))
+            common = words & tokens(h["title"]+" "+text+" "+key)
+            if not common and (not neural or similarity<.55):
+                continue
+            lexical = len(common)/max(1,len(words))
+            title = len(words & tokens(h["title"]))/max(1,len(words))
+            prior = .5*similarity+.4*lexical+.1*title
+            if key not in winners or prior>winners[key]["prior"]:
+                winners[key] = dict(id=key,title=h["title"],rev=h["rev"],start=start,text=text,
+                                    cosine=similarity,coverage=lexical,heading=title,prior=prior)
+        matches = list(winners.values())
+        for best in matches:
+            best["score"] = self.score(weights,question,best)
         hits = evidence.guard(question,sorted(matches,key=lambda h:-h["score"]),limit)
         baseline = evidence.guard(question,sorted(matches,key=lambda h:-h["prior"]),limit)
         query_id = None
@@ -345,7 +416,7 @@ class Index:
             ranks = {h["id"]:i for i,h in enumerate(baseline,1)}
             candidates = [{k:h[k] for k in ("id","rev","prior","cosine","coverage","heading")} |
                           dict(rank=ranks.get(h["id"])) for h in hits]
-            self.db.execute("INSERT INTO library_queries VALUES(?,?,?,?,?,?)",
+            self.db.execute("INSERT INTO library_queries VALUES(%s,%s,%s,%s,%s,%s)",
                             (self.policy,query_id,epoch,generation,question,json.dumps(candidates)))
         return dict(hits=hits,query=query_id,engine=engine,version=epoch,generation=generation,
                     mode=mode,scanned=scanned,passages=sum(h["chunks"] for h in heads))
@@ -365,8 +436,9 @@ class Index:
         note = _string(body.get("note",""),500,0)
         if type(rating) is not int or rating not in (-1,1) or (correction and rating!= -1):
             raise ValueError("Accept or reject a result. Optionally nominate a better result on rejection.")
-        self.db.execute("BEGIN IMMEDIATE")
-        row = self.db.execute("SELECT * FROM library_queries WHERE scope=? AND id=?",(self.policy,key)).fetchone()
+        storage.lock(self.db, "library", *self.scope)
+        rows = self._records("SELECT * FROM library_queries WHERE scope=%s AND id=%s",(self.policy,key))
+        row = rows[0] if rows else None
         generation,weights = self.model()
         if (not row or row["generation"]!=generation or
                 row["epoch"]!=max((h["epoch"] for h in self.heads()),default=0)):
@@ -384,10 +456,10 @@ class Index:
         rank = ids.index(positive)+1 if positive else None
         baseline = candidates[rank-1]["rank"] if rank else None
         # Outside the baseline cutoff gets zero reciprocal rank.
-        self.db.execute("INSERT INTO library_reviews VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+        self.db.execute("INSERT INTO library_reviews VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
             (self.policy,generation+1,key,target,rating,correction,note,prior_loss,loss,
              baseline or (0 if rank else None),rank,_now()))
-        self.db.execute("""INSERT INTO library_model VALUES(?,?,?) ON CONFLICT(scope)
+        self.db.execute("""INSERT INTO library_model VALUES(%s,%s,%s) ON CONFLICT(scope)
             DO UPDATE SET generation=excluded.generation,weights=excluded.weights""",
             (self.policy,generation+1,json.dumps(new)))
 
@@ -402,7 +474,7 @@ def handle(lab,owner,body):
         raise ValueError("Choose true or false for local embeddings.")
     if neural:
         operations.require(owner,"model")
-    with closing(sqlite3.connect(lab.database,timeout=6)) as db,db,operations.bind(owner):
+    with storage.connect(lab.database, owner=owner) as db, operations.bind(owner):
         index = Index(db,owner,project)
         if action=="status":
             result = index.status()
@@ -412,7 +484,7 @@ def handle(lab,owner,body):
             result = index.read(body.get("id"),body.get("rev"))
         elif action=="search":
             operations.guard(owner,dict(action="run",project=project))
-            result = index.search(body.get("question"),neural,mode=body.get("mode","exact"))
+            result = index.search(body.get("question"),neural,mode=body.get("mode",default_mode()))
         elif action in ("upsert","seed","feedback"):
             operations.require(owner,"edit")
             if action=="feedback":
@@ -436,9 +508,8 @@ def handle(lab,owner,body):
 def snapshot(lab,owner,project,question):
     """Designer reserves the run. Freeze retrieved passages, never call a model here."""
     _scope(lab,owner,project)
-    with closing(sqlite3.connect(lab.database,timeout=6)) as db:
+    with storage.connect(lab.database, owner=owner) as db:
         index = Index(db,owner,project)
-        db.execute("BEGIN")
         result = index.search(question,record=False,limit=12)
         if not result["hits"]:
             raise ValueError("No indexed passages support this question. Check the source IDs.")

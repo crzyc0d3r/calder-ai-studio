@@ -1,0 +1,294 @@
+[
+  {
+    "rows": 1000,
+    "dimensions": 384,
+    "queries": 100,
+    "warmup": 20,
+    "repeats": 3,
+    "k": 10,
+    "seed": 42,
+    "corpus_sha256": "7d0e635e5d559d56ca8809039868f51c7ca20940881f6535694bd827b2c3924a",
+    "query_sha256": "72f9fe6f5eaccd0046b9313ad2d416ebf2d162625c4eaee1b582fed0996fee66",
+    "server": {
+      "maintenance_work_mem": "256MB",
+      "server_version": "17.12 (Ubuntu 17.12-1.pgdg22.04+1)",
+      "shared_buffers": "512MB"
+    },
+    "extensions": {
+      "vector": "1.0.0",
+      "vectorscale": "0.9.1",
+      "pg_buffercache": "1.5",
+      "timescaledb": "2.32.3"
+    },
+    "workload": "Single-client warm inner product on 32 synthetic topics. ANN scans forced and verified.",
+    "memory": "Post-run PostgreSQL shared buffers for the heap and index. Excludes OS cache and private RAM.",
+    "results": {
+      "exact": {
+        "plan": "Seq Scan",
+        "settings": {},
+        "samples": 300,
+        "p50_ms": 0.6705,
+        "p95_ms": 0.8678,
+        "queries_per_second": 1440.07,
+        "recall_at_k": 1,
+        "index_build_ms": 0,
+        "heap_bytes": 1835008,
+        "index_bytes": 0,
+        "cached_heap_bytes": 1835008,
+        "cached_index_bytes": 0
+      },
+      "hnsw": {
+        "plan": "Index Scan using bench_hnsw",
+        "settings": {
+          "hnsw.ef_search": "40"
+        },
+        "samples": 300,
+        "p50_ms": 0.6277,
+        "p95_ms": 0.7506,
+        "queries_per_second": 1584.51,
+        "recall_at_k": 1,
+        "index_build_ms": 113.12,
+        "heap_bytes": 1835008,
+        "index_bytes": 2056192,
+        "cached_heap_bytes": 1835008,
+        "cached_index_bytes": 2056192
+      },
+      "diskann": {
+        "plan": "Index Scan using bench_diskann",
+        "settings": {
+          "diskann.query_search_list_size": "100",
+          "diskann.query_rescore": "50"
+        },
+        "samples": 300,
+        "p50_ms": 0.8014,
+        "p95_ms": 0.9457,
+        "queries_per_second": 1216.16,
+        "recall_at_k": 0.999,
+        "index_build_ms": 461.68,
+        "heap_bytes": 1835008,
+        "index_bytes": 565248,
+        "cached_heap_bytes": 1835008,
+        "cached_index_bytes": 565248
+      }
+    }
+  },
+  {
+    "rows": 20000,
+    "dimensions": 384,
+    "queries": 100,
+    "warmup": 20,
+    "repeats": 3,
+    "k": 10,
+    "seed": 42,
+    "corpus_sha256": "2e8023298b73c350ccd57e35a3095600650feff6514fa215e1bdef8a8c5f9558",
+    "query_sha256": "72f9fe6f5eaccd0046b9313ad2d416ebf2d162625c4eaee1b582fed0996fee66",
+    "server": {
+      "maintenance_work_mem": "256MB",
+      "server_version": "17.12 (Ubuntu 17.12-1.pgdg22.04+1)",
+      "shared_buffers": "512MB"
+    },
+    "extensions": {
+      "vector": "1.0.0",
+      "vectorscale": "0.9.1",
+      "pg_buffercache": "1.5",
+      "timescaledb": "2.32.3"
+    },
+    "workload": "Single-client warm inner product on 32 synthetic topics. ANN scans forced and verified.",
+    "memory": "Post-run PostgreSQL shared buffers for the heap and index. Excludes OS cache and private RAM.",
+    "results": {
+      "exact": {
+        "plan": "Seq Scan",
+        "settings": {},
+        "samples": 300,
+        "p50_ms": 7.0678,
+        "p95_ms": 8.2327,
+        "queries_per_second": 140.19,
+        "recall_at_k": 1,
+        "index_build_ms": 0,
+        "heap_bytes": 32768000,
+        "index_bytes": 0,
+        "cached_heap_bytes": 32800768,
+        "cached_index_bytes": 0
+      },
+      "hnsw": {
+        "plan": "Index Scan using bench_hnsw",
+        "settings": {
+          "hnsw.ef_search": "40"
+        },
+        "samples": 300,
+        "p50_ms": 0.9007,
+        "p95_ms": 1.0898,
+        "queries_per_second": 1095.74,
+        "recall_at_k": 0.989,
+        "index_build_ms": 3845.86,
+        "heap_bytes": 32768000,
+        "index_bytes": 40968192,
+        "cached_heap_bytes": 32800768,
+        "cached_index_bytes": 40968192
+      },
+      "diskann": {
+        "plan": "Index Scan using bench_diskann",
+        "settings": {
+          "diskann.query_search_list_size": "100",
+          "diskann.query_rescore": "50"
+        },
+        "samples": 300,
+        "p50_ms": 1.2973,
+        "p95_ms": 1.6434,
+        "queries_per_second": 756.06,
+        "recall_at_k": 0.767,
+        "index_build_ms": 15551.26,
+        "heap_bytes": 32768000,
+        "index_bytes": 10944512,
+        "cached_heap_bytes": 32800768,
+        "cached_index_bytes": 10944512
+      }
+    }
+  },
+  {
+    "rows": 1000,
+    "dimensions": 384,
+    "queries": 100,
+    "warmup": 20,
+    "repeats": 3,
+    "k": 10,
+    "seed": 42,
+    "corpus_sha256": "7d0e635e5d559d56ca8809039868f51c7ca20940881f6535694bd827b2c3924a",
+    "query_sha256": "72f9fe6f5eaccd0046b9313ad2d416ebf2d162625c4eaee1b582fed0996fee66",
+    "server": {
+      "maintenance_work_mem": "256MB",
+      "server_version": "17.12 (Ubuntu 17.12-1.pgdg22.04+1)",
+      "shared_buffers": "512MB"
+    },
+    "extensions": {
+      "vector": "1.0.0",
+      "vectorscale": "0.9.1",
+      "pg_buffercache": "1.5",
+      "timescaledb": "2.32.3"
+    },
+    "workload": "Single-client warm inner product on 32 synthetic topics. ANN scans forced and verified.",
+    "memory": "Post-run PostgreSQL shared buffers for the heap and index. Excludes OS cache and private RAM.",
+    "results": {
+      "exact": {
+        "plan": "Seq Scan",
+        "settings": {},
+        "samples": 300,
+        "p50_ms": 0.639,
+        "p95_ms": 0.8146,
+        "queries_per_second": 1494.16,
+        "recall_at_k": 1,
+        "index_build_ms": 0,
+        "heap_bytes": 1835008,
+        "index_bytes": 0,
+        "cached_heap_bytes": 1835008,
+        "cached_index_bytes": 0
+      },
+      "hnsw": {
+        "plan": "Index Scan using bench_hnsw",
+        "settings": {
+          "hnsw.ef_search": "100"
+        },
+        "samples": 300,
+        "p50_ms": 0.72,
+        "p95_ms": 0.9207,
+        "queries_per_second": 1349.76,
+        "recall_at_k": 1,
+        "index_build_ms": 108.24,
+        "heap_bytes": 1835008,
+        "index_bytes": 2056192,
+        "cached_heap_bytes": 1835008,
+        "cached_index_bytes": 2056192
+      },
+      "diskann": {
+        "plan": "Index Scan using bench_diskann",
+        "settings": {
+          "diskann.query_search_list_size": "250",
+          "diskann.query_rescore": "250"
+        },
+        "samples": 300,
+        "p50_ms": 1.4732,
+        "p95_ms": 1.8156,
+        "queries_per_second": 660.11,
+        "recall_at_k": 1,
+        "index_build_ms": 483.69,
+        "heap_bytes": 1835008,
+        "index_bytes": 565248,
+        "cached_heap_bytes": 1835008,
+        "cached_index_bytes": 565248
+      }
+    }
+  },
+  {
+    "rows": 20000,
+    "dimensions": 384,
+    "queries": 100,
+    "warmup": 20,
+    "repeats": 3,
+    "k": 10,
+    "seed": 42,
+    "corpus_sha256": "2e8023298b73c350ccd57e35a3095600650feff6514fa215e1bdef8a8c5f9558",
+    "query_sha256": "72f9fe6f5eaccd0046b9313ad2d416ebf2d162625c4eaee1b582fed0996fee66",
+    "server": {
+      "maintenance_work_mem": "256MB",
+      "server_version": "17.12 (Ubuntu 17.12-1.pgdg22.04+1)",
+      "shared_buffers": "512MB"
+    },
+    "extensions": {
+      "vector": "1.0.0",
+      "vectorscale": "0.9.1",
+      "pg_buffercache": "1.5",
+      "timescaledb": "2.32.3"
+    },
+    "workload": "Single-client warm inner product on 32 synthetic topics. ANN scans forced and verified.",
+    "memory": "Post-run PostgreSQL shared buffers for the heap and index. Excludes OS cache and private RAM.",
+    "results": {
+      "exact": {
+        "plan": "Seq Scan",
+        "settings": {},
+        "samples": 300,
+        "p50_ms": 8.0746,
+        "p95_ms": 9.3265,
+        "queries_per_second": 122.3,
+        "recall_at_k": 1,
+        "index_build_ms": 0,
+        "heap_bytes": 32768000,
+        "index_bytes": 0,
+        "cached_heap_bytes": 32768000,
+        "cached_index_bytes": 0
+      },
+      "hnsw": {
+        "plan": "Index Scan using bench_hnsw",
+        "settings": {
+          "hnsw.ef_search": "100"
+        },
+        "samples": 300,
+        "p50_ms": 1.1449,
+        "p95_ms": 1.5322,
+        "queries_per_second": 850.75,
+        "recall_at_k": 1,
+        "index_build_ms": 3746.68,
+        "heap_bytes": 32768000,
+        "index_bytes": 40968192,
+        "cached_heap_bytes": 32768000,
+        "cached_index_bytes": 40968192
+      },
+      "diskann": {
+        "plan": "Index Scan using bench_diskann",
+        "settings": {
+          "diskann.query_search_list_size": "250",
+          "diskann.query_rescore": "250"
+        },
+        "samples": 300,
+        "p50_ms": 2.4219,
+        "p95_ms": 3.0738,
+        "queries_per_second": 404.33,
+        "recall_at_k": 0.985,
+        "index_build_ms": 16047.92,
+        "heap_bytes": 32768000,
+        "index_bytes": 10944512,
+        "cached_heap_bytes": 32768000,
+        "cached_index_bytes": 10944512
+      }
+    }
+  }
+]

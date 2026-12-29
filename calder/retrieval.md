@@ -1,6 +1,15 @@
 # Calder AI retrieval
 
-Build a searchable local collection using Python 3.11 or later. Calder fits a latent embedding space from your documents. The implementation uses the Python standard library and works offline.
+Choose the retrieval path that matches the lifetime of the data. Follow the [quick start](../README.md#quick-start) for Python dependencies, the PostgreSQL and Redis services.
+
+| Collection | Where search happens |
+| --- | --- |
+| Agent run or evaluation snapshot | `HybridIndex` fits a small concept space in Python from the documents in that snapshot. It can run without a model endpoint. |
+| [Vector library](library.md) | PostgreSQL stores versioned passages and native vectors. pgvector scores all authorized current passages or candidates from HNSW, StreamingDiskANN or multi-probe LSH. |
+| [Semantic memory](memory.md#semantic-memory-in-studio) | pgvector scores embeddings for the chosen versions of a project’s notes. |
+| [Knowledge graph](knowledge.md#how-the-traversal-runs) | Studio uses recursive SQL to expand an authorized set of document links. |
+
+During migration, saved library and memory vectors move into PostgreSQL. The snapshot index described below is built from its original documents and can also be serialized by an SDK caller.
 
 ```python
 from calder.retrieval import HybridIndex
@@ -69,4 +78,4 @@ For a precomputed vector collection, `HNSW(dimensions)` exposes `add(vector)` an
 - Supply 1–512 documents as a list or tuple. Each needs a unique nonblank string ID, string title and text, and at least one indexable token. The collection is capped at one million characters and 20,000 distinct terms. Questions can contain up to 10,000 characters.
 - This is a small-collection model. Training stores a quadratic document matrix. Rebuild after changes to the corpus or vocabulary. Contextual matches depend on co-occurrence in your collection. Unknown synonyms need an alias or more examples. Stemming and word families can conflate different meanings. Approximate search can miss neighbors. Test with human-reviewed examples kept separate from vocabulary development.
 - Version 2 snapshots contain original text, explicit aliases, the projection and graph in UTF-8 JSON with a CRC for accidental corruption. Rebuild version 1 term-based indexes from the source texts. Load only trusted local snapshots. Protect them like the original documents. The loader checks lengths, finite coordinates, neighbor bounds and graph connectivity, then reconstructs postings and vectors without retraining.
-- Run `python -S -B -m unittest test_retrieval` from the project root. The suite checks answer ranking, language normalization, withheld results, malformed snapshots and recall against exhaustive cosine search on a seeded synthetic collection.
+- Run `python -B -m unittest test_retrieval test_pg_vectors` and `python -B -m doctest calder/retrieval.md` from the project root. The suite checks answer ranking, language normalization, withheld results, malformed snapshots and recall against exhaustive cosine search on a seeded synthetic collection.

@@ -5,12 +5,11 @@ from http.cookies import SimpleCookie
 from http.server import ThreadingHTTPServer
 import json
 import os
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from threading import Event, Thread
 import unittest
 from unittest.mock import patch
 
+from calder.testing import server_workspace
 from calder.__main__ import Handler
 from calder.lab import DEMO, Workbench
 import research
@@ -18,11 +17,11 @@ import research
 
 class StandaloneStudioTests(unittest.TestCase):
     def setUp(self):
-        folder=self.enterContext(TemporaryDirectory())
+        database = self.enterContext(server_workspace())
         self.enterContext(patch.dict(os.environ,{"CALDER_MODEL":""}))
         server=self.enterContext(ThreadingHTTPServer(("127.0.0.1",0),Handler))
         server.daemon_threads=False  # Close all request handlers before releasing the temporary database.
-        server.lab=Workbench(Path(folder)/"atlas.sqlite3")
+        server.lab=Workbench(database)
         thread=Thread(target=server.serve_forever,args=(0.02,),daemon=True)
         thread.start()
         self.addCleanup(thread.join)

@@ -1,9 +1,9 @@
-"""Session-scoped SQLite journal for immutable label versions and experiment reports."""
+"""Session-scoped PostgreSQL journal for immutable label versions and experiment reports."""
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
 from secrets import token_hex
-import sqlite3
+import psycopg
 import zlib
 
 from .datasets import generate
@@ -96,23 +96,17 @@ class SuiteStore:
         self.scope=(owner,project)
         self.capture=capture
         self.on_event=on_event
-        db.execute("""CREATE TABLE IF NOT EXISTS calder_evaluations (
-            owner TEXT, project TEXT, type TEXT, id TEXT PRIMARY KEY,
-            series TEXT, version INTEGER, created TEXT, meta TEXT, data BLOB,
-            UNIQUE(owner,project,type,series,version))""")
-        db.execute("""CREATE INDEX IF NOT EXISTS calder_eval_recent
-                   ON calder_evaluations(owner,project,type,created DESC)""")
 
     def history(self,kind):
-        rows=self.db.execute("""SELECT meta FROM calder_evaluations WHERE owner=? AND project=?
-                               AND type=? ORDER BY created DESC""",(*self.scope,kind))
+        rows=self.db.execute("""SELECT meta FROM calder_evaluations WHERE owner=%s AND project=%s
+                               AND type=%s ORDER BY created DESC""",(*self.scope,kind))
         return [json.loads(row[0]) for row in rows]
 
     def read(self,kind,key):
         if not isinstance(key,str) or len(key)!=24:
             raise ValueError("Choose a saved version or result.")
-        row=self.db.execute("""SELECT data FROM calder_evaluations WHERE owner=? AND project=?
-                                AND type=? AND id=?""",(*self.scope,kind,key)).fetchone()
+        row=self.db.execute("""SELECT data FROM calder_evaluations WHERE owner=%s AND project=%s
+                                AND type=%s AND id=%s""",(*self.scope,kind,key)).fetchone()
         if not row:
             raise ValueError("This item is unavailable in this project and session.")
         item=json.loads(zlib.decompress(row[0]))
@@ -128,10 +122,10 @@ class SuiteStore:
     def record(self,kind,meta,value):
         value.update(meta)
         try:
-            self.db.execute("INSERT INTO calder_evaluations VALUES(?,?,?,?,?,?,?,?,?)",
+            self.db.execute("INSERT INTO calder_evaluations VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                 (*self.scope,kind,meta["id"],meta.get("series",meta["id"]),meta.get("version",1),
                  meta["created"],json.dumps(meta,allow_nan=False),zlib.compress(encode(value))))
-        except sqlite3.IntegrityError as exc:
+        except psycopg.IntegrityError as exc:
             raise ValueError("A newer version exists. Reopen the latest version or save a copy.") from exc
         return value
 

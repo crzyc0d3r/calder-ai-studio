@@ -4,7 +4,7 @@ import importlib
 import json
 import os
 import re
-import sqlite3
+from calder import storage
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from http.cookies import SimpleCookie, CookieError
@@ -23,7 +23,7 @@ from documents import extract_text
 from workflows import workflow
 
 ROOT = Path(__file__).resolve().parent
-DB = Path(os.environ.get("DEMO_DB", ROOT / "workspace.sqlite3"))
+DB = storage.database()
 PRODUCTS = {p.parent.name: importlib.import_module(f"{p.parent.name}.product")
             for p in sorted(ROOT.glob("*/product.py"))}
 FLOWS = {name:workflow(name,product) for name,product in PRODUCTS.items()}
@@ -45,18 +45,14 @@ class Problem(ValueError):
 
 @contextmanager
 def store(user, slug, write=False):
-    db = sqlite3.connect(DB, timeout=5)
-    try:
-        db.execute("CREATE TABLE IF NOT EXISTS cases (user TEXT, product TEXT, revision INTEGER, payload TEXT, PRIMARY KEY(user,product))")
-        db.execute("CREATE TABLE IF NOT EXISTS events (user TEXT, product TEXT, revision INTEGER, at TEXT, action TEXT, summary TEXT, PRIMARY KEY(user,product,revision))")
-        studio.ensure_journal(db)
-        db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
-        row = db.execute("SELECT revision,payload FROM cases WHERE user=? AND product=?", (user,slug)).fetchone()
+    with storage.connect(DB, owner=user) as db:
+        if write:
+            storage.lock(db, "case", user, slug)
+        else:
+            db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        row = db.execute("SELECT revision,payload FROM cases WHERE \"user\"=%s AND product=%s", (user,slug)).fetchone()
         version, checkpoint = (row[0],json.loads(row[1])) if row else (0,FLOWS[slug].start({}))
         yield db, version, checkpoint
-        db.commit()
-    finally:
-        db.close()
 
 
 def transact(user, slug, change=None):
@@ -74,13 +70,14 @@ def transact(user, slug, change=None):
             except (KeyError,TypeError,IndexError,ArithmeticError):
                 raise Problem(422,"Check the fields in this record.") from None
             version += 1
-            db.execute("INSERT INTO cases VALUES(?,?,?,?) ON CONFLICT(user,product) DO UPDATE SET revision=excluded.revision,payload=excluded.payload",
+            db.execute("INSERT INTO cases VALUES(%s,%s,%s,%s) ON CONFLICT(\"user\",product) DO UPDATE SET revision=excluded.revision,payload=excluded.payload",
                        (user,slug,version,json.dumps(checkpoint,allow_nan=False)))
-            db.execute("INSERT INTO events VALUES(?,?,?,?,?,?)",
+            db.execute("INSERT INTO events VALUES(%s,%s,%s,%s,%s,%s)",
                        (user,slug,version,datetime.now(timezone.utc).isoformat(),action,summary))
-        history = db.execute("SELECT at,action,summary FROM events WHERE user=? AND product=? ORDER BY revision DESC LIMIT 100", (user,slug)).fetchall()
+        history = db.execute("SELECT at,action,summary FROM events WHERE \"user\"=%s AND product=%s ORDER BY revision DESC LIMIT 100", (user,slug)).fetchall()
         state=checkpoint["state"]["case"]
-        report=product.report(state)
+        report = (product.report(state) if change is not None else
+                  storage.cached_state(DB, user, slug, version, state, lambda: product.report(state)))
         result=dict(state=state, report=report, version=version, docs=product.DOCS,
                     checks=product.insight(state,report),
                     flow=dict(graph=checkpoint["graph"],cursor=checkpoint["cursor"],
@@ -154,12 +151,8 @@ class Workspace(BaseHTTPRequestHandler):
                 if "question" not in body:
                     raise Problem(422,"Provide a question.")
                 current=transact(self.user,slug)
-                db=sqlite3.connect(DB,timeout=5)
-                try:
+                with storage.connect(DB, owner=self.user) as db:
                     answer=studio.execute(db,self.user,slug,current,body,"Ask" if resource=="api/ask" else "Studio")
-                    db.commit()
-                finally:
-                    db.close()
                 return self.send(answer)
             operations.require(self.user,"product")
             approval=body.get("action") in ("ruling","approve","sign","post","clear","verify","authorize","export")
@@ -233,6 +226,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     with ThreadingHTTPServer((args.host,args.port),Workspace) as server:
         from calder import teams
+        if not storage.health(DB):
+            raise SystemExit("PostgreSQL or Redis unavailable. Check docker compose ps and .env.")
         teams.serve(DB)
         print(f"Open http://127.0.0.1:{server.server_port}/",flush=True)
         server.serve_forever()

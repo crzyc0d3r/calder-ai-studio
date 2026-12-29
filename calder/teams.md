@@ -36,4 +36,4 @@ The scheduler supports up to twelve active runs per account, 24 nodes per graph,
 
 The live monitor measures Studio requests and individual team steps separately. One multi-step team can produce several measurements. P95 uses the nearest rank. First output measures elapsed time to the first observed visible chunk, including retrieval. The usage journal covers charged model calls, including historical runs from before activity tracking began. A failed retrieval or abstention can complete normally. Use **Evaluate** to measure answer quality.
 
-Run `python -B -S -m unittest test_teams test_cluster` for isolated scheduler, tool and broker tests.
+Run `python -B -m unittest test_teams test_cluster` for isolated scheduler, tool and broker tests.

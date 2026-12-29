@@ -1,49 +1,26 @@
-"""Append-only, tenant-scoped memory backed by a caller-owned SQLite connection."""
+"""Append-only, tenant-scoped memory backed by a caller-owned PostgreSQL connection."""
 
 from __future__ import annotations
 
 import heapq
 import re
-import sqlite3
 import unicodedata
 from datetime import datetime, timezone
 from secrets import token_hex
 
+from psycopg import Connection
+from psycopg.rows import tuple_row
+
+from . import storage
+
 
 KINDS = ("episodic", "semantic", "procedural")
 _FIELDS = ("id", "kind", "text", "source", "key", "created", "version", "previous_id")
-_SCHEMA = (
-    """CREATE TABLE IF NOT EXISTS calder_memory_journal (
-        seq INTEGER PRIMARY KEY,
-        id TEXT NOT NULL UNIQUE,
-        owner TEXT NOT NULL,
-        project TEXT NOT NULL,
-        kind TEXT NOT NULL CHECK (kind IN ('episodic','semantic','procedural')),
-        item_key TEXT NOT NULL,
-        version INTEGER NOT NULL CHECK (version >= 1),
-        previous_id TEXT,
-        created TEXT NOT NULL,
-        operation TEXT NOT NULL CHECK (operation IN ('remember','forget')),
-        body TEXT,
-        source TEXT NOT NULL,
-        CHECK ((operation='remember' AND body IS NOT NULL) OR
-               (operation='forget' AND body IS NULL)),
-        UNIQUE(owner, project, kind, item_key, version)
-    )""",
-    """CREATE INDEX IF NOT EXISTS calder_memory_recent
-       ON calder_memory_journal(owner, project, seq DESC)""",
-    """CREATE TRIGGER IF NOT EXISTS calder_memory_no_update
-       BEFORE UPDATE ON calder_memory_journal
-       BEGIN SELECT RAISE(ABORT, 'Memory journal is append-only'); END""",
-    """CREATE TRIGGER IF NOT EXISTS calder_memory_no_delete
-       BEFORE DELETE ON calder_memory_journal
-       BEGIN SELECT RAISE(ABORT, 'Memory journal is append-only'); END""",
-)
 _COLUMNS = "m.id, m.kind, m.body, m.source, m.item_key, m.created, m.version, m.previous_id"
 # Check all later events, including retirements, before exposing a record.
 _ACTIVE = """
     FROM calder_memory_journal AS m
-    WHERE m.owner = :owner AND m.project = :project
+    WHERE m.owner = %(owner)s AND m.project = %(project)s
       AND m.operation = 'remember'
       AND NOT EXISTS (
           SELECT 1 FROM calder_memory_journal AS newer
@@ -85,22 +62,19 @@ def _terms(text):
 class Memory:
     """A single (owner, project) namespace. The caller owns all transaction boundaries."""
 
-    def __init__(self, connection: sqlite3.Connection, owner: str, project: str):
+    def __init__(self, connection: Connection, owner: str, project: str):
         self._db = connection
         self._scope = {"owner": _string(owner, "owner", 128),
                        "project": _string(project, "project", 128)}
-        # executescript() can commit a caller's active transaction.
-        for statement in _SCHEMA:
-            self._db.execute(statement)
 
     def _rows(self, sql, args):
-        cursor = self._db.cursor()
-        try:
-            cursor.row_factory = None
+        with self._db.cursor(row_factory=tuple_row) as cursor:
             cursor.execute(sql, args)
             yield from cursor
-        finally:
-            cursor.close()
+
+    def _lock(self):
+        # Serialize only this journal, including when the first version does not yet exist.
+        storage.lock(self._db, "memory", self._scope["owner"], self._scope["project"])
 
     def _records(self, limit, kind, *, all_matches=False):
         if type(limit) is not int or not 1 <= limit <= 100:
@@ -109,10 +83,10 @@ class Memory:
         sql = "SELECT " + _COLUMNS + ", m.seq " + _ACTIVE
         if kind is not None:
             params["kind"] = _kind(kind)
-            sql += " AND m.kind=:kind"
+            sql += " AND m.kind=%(kind)s"
         if not all_matches:
             params["limit"] = limit
-            sql += " ORDER BY m.seq DESC LIMIT :limit"
+            sql += " ORDER BY m.seq DESC LIMIT %(limit)s"
         return ((dict(zip(_FIELDS, row[:-1], strict=True)), row[-1])
                 for row in self._rows(sql, params))
 
@@ -124,27 +98,28 @@ class Memory:
                       source=_string(source, "source", 512, empty=True),
                       key=entry_id if key is None else _string(key, "key", 128),
                       created=_utcnow().isoformat())
-        # Resolve the predecessor inside the insert, under SQLite's writer lock.
+        self._lock()
         self._db.execute(_INSERT + """
-            SELECT :id, :owner, :project, :kind, :key, coalesce(p.version,0)+1,
-                   p.id, :created, 'remember', :body, :source
-            FROM (SELECT 1) LEFT JOIN calder_memory_journal AS p ON p.seq=(
+            SELECT %(id)s, %(owner)s, %(project)s, %(kind)s, %(key)s, coalesce(p.version,0)+1,
+                   p.id, %(created)s, 'remember', %(body)s, %(source)s
+            FROM (SELECT 1) AS singleton LEFT JOIN calder_memory_journal AS p ON p.seq=(
                 SELECT seq FROM calder_memory_journal
-                WHERE owner=:owner AND project=:project AND kind=:kind AND item_key=:key
+                WHERE owner=%(owner)s AND project=%(project)s AND kind=%(kind)s AND item_key=%(key)s
                 ORDER BY version DESC LIMIT 1
             )""", params)
         row, = self._rows("SELECT " + _COLUMNS + """ FROM calder_memory_journal AS m
-                           WHERE m.id=:id AND m.owner=:owner AND m.project=:project""", params)
+                           WHERE m.id=%(id)s AND m.owner=%(owner)s AND m.project=%(project)s""", params)
         return dict(zip(_FIELDS, row, strict=True))
 
     def forget(self, id):
         """Retire the exact active version. Stale or out-of-scope IDs return False."""
         params = dict(self._scope, target=_string(id, "id", 128),
                       id=token_hex(16), created=_utcnow().isoformat())
+        self._lock()
         result = self._db.execute(_INSERT + """
-            SELECT :id, m.owner, m.project, m.kind, m.item_key, m.version+1,
-                   m.id, :created, 'forget', NULL, ''
-            """ + _ACTIVE + " AND m.id=:target", params)
+            SELECT %(id)s, m.owner, m.project, m.kind, m.item_key, m.version+1,
+                   m.id, %(created)s, 'forget', NULL, ''
+            """ + _ACTIVE + " AND m.id=%(target)s", params)
         return result.rowcount == 1
 
     def recent(self, limit=20, kind=None):

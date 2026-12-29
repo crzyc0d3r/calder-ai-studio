@@ -1,18 +1,63 @@
+x-connection: &connection
+  CALDER_LIBRARY_SEARCH: ${CALDER_LIBRARY_SEARCH:-exact}
+  CALDER_WORKSPACE: ${CALDER_WORKSPACE:-workspace}
+  CALDER_PG_HOST: postgres
+  CALDER_PG_PORT: 5432
+  CALDER_REDIS_HOST: redis
+  CALDER_REDIS_PORT: 6379
+  CALDER_DB_PASSWORD: ${CALDER_DB_PASSWORD:?Set CALDER_DB_PASSWORD in .env}
+  CALDER_REDIS_PASSWORD: ${CALDER_REDIS_PASSWORD:?Set CALDER_REDIS_PASSWORD in .env}
+
 x-app: &app
   build: .
   read_only: true
+  environment: *connection
   cap_drop: [ALL]
   security_opt: [no-new-privileges:true]
   tmpfs:
     - /tmp:rw,noexec,nosuid,size=64m
 
 services:
+  postgres:
+    image: timescale/timescaledb-ha:pg17@sha256:c2ae222e787ab773646b332f5bae9530eaaee23506623aa040f74d07fe9b8a42
+    environment:
+      TIMESCALEDB_TELEMETRY: "off"
+      TS_TUNE_MEMORY: 2GB
+      TS_TUNE_NUM_CPUS: 4
+      POSTGRES_DB: calder
+      POSTGRES_PASSWORD: ${CALDER_ADMIN_PASSWORD:?Set CALDER_ADMIN_PASSWORD in .env}
+      CALDER_DB_PASSWORD: ${CALDER_DB_PASSWORD}
+    ports:
+      - "127.0.0.1:${CALDER_PG_PORT:-55432}:5432"
+    volumes:
+      - calder_timescale:/home/postgres/pgdata/data
+      - ./docker/init.sql:/docker-entrypoint-initdb.d/10-calder.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "calder", "-h", "127.0.0.1"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  redis:
+    image: redis:7-alpine
+    environment:
+      REDISCLI_AUTH: ${CALDER_REDIS_PASSWORD}
+    command: ["sh", "-ec", 'exec redis-server --save "" --appendonly no --requirepass "$$REDISCLI_AUTH"']
+    ports:
+      - "127.0.0.1:${CALDER_REDIS_PORT:-56379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
   workspace:
     <<: *app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
     ports:
-      - "127.0.0.1:48850:48850"
-    volumes:
-      - cases:/data
+      - "127.0.0.1:${CALDER_HTTP_PORT:-48850}:48850"
   broker:
     <<: *app
     profiles: [cluster]
@@ -20,13 +65,12 @@ services:
       workspace:
         condition: service_healthy
     network_mode: service:workspace
-    command: ["python", "-B", "-S", "-m", "calder.cluster", "broker", "--suite"]
+    command: ["python", "-B", "-m", "calder.cluster", "broker", "--suite"]
     environment:
+      <<: *connection
       CALDER_BROKER_TOKEN: "${CALDER_BROKER_TOKEN:-}"
-    volumes:
-      - cases:/data
     healthcheck:
-      test: ["CMD", "python", "-B", "-S", "-m", "calder.cluster", "check"]
+      test: ["CMD", "python", "-B", "-m", "calder.cluster", "check"]
       interval: 10s
       timeout: 5s
       retries: 3
@@ -37,10 +81,10 @@ services:
       broker:
         condition: service_healthy
     network_mode: service:workspace
-    command: ["python", "-B", "-S", "-m", "calder.cluster", "worker"]
+    command: ["python", "-B", "-m", "calder.cluster", "worker"]
     environment:
       CALDER_BROKER_TOKEN: "${CALDER_BROKER_TOKEN:-}"
     healthcheck:
       disable: true
 volumes:
-  cases:
+  calder_timescale:

@@ -1,5 +1,6 @@
 """Meter recorded model calls once, even when a user continues or replays a run."""
 from collections import defaultdict
+from datetime import timezone
 from decimal import Decimal
 
 
@@ -51,33 +52,52 @@ def report(rows):
         for (role,profile,model),group in grouped.items()])
 
 
-def _schema(db):
-    db.execute("""CREATE TABLE IF NOT EXISTS calder_usage (
-        owner TEXT,project TEXT,engine TEXT,run TEXT,created TEXT,ordinal INTEGER,
-        role TEXT,profile TEXT,model TEXT,prompt INTEGER,completion INTEGER,total INTEGER,
-        cost_usd REAL,status TEXT,ms REAL,PRIMARY KEY(owner,project,engine,run,ordinal))""")
-
-
 def save(db,owner,project,engine,key,created,rows,*,first=0):
     if not rows:
         return
-    _schema(db)
-    db.executemany("""INSERT INTO calder_usage
-        (owner,project,engine,run,created,ordinal,role,profile,model,prompt,completion,total,cost_usd,status,ms)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",[
-        (owner,project,engine,key,created,i,r["role"],r["profile"],r["model"],r["prompt"],
-         r["completion"],r["total"],r["cost_usd"],r["status"],r["ms"]) for i,r in enumerate(rows,first)])
+    with db.cursor() as cursor:
+        cursor.executemany("""INSERT INTO calder_usage
+            (owner,project,engine,run,created,ordinal,role,profile,model,prompt,completion,total,cost_usd,status,ms)
+            VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",[
+            (owner,project,engine,key,created,i,r["role"],r["profile"],r["model"],r["prompt"],
+             r["completion"],r["total"],r["cost_usd"],r["status"],r["ms"]) for i,r in enumerate(rows,first)])
 
 
-def history(db,owner,project):
-    _schema(db)
-    cursor=db.execute("""SELECT engine,run,created,role,profile,model,prompt,completion,total,cost_usd,status,ms
-        FROM calder_usage WHERE owner=? AND project=? ORDER BY created DESC,ordinal""",(owner,project))
-    columns=[c[0] for c in cursor.description]
-    rows=[dict(zip(columns,r)) for r in cursor]
-    runs=defaultdict(list)
-    for r in rows:
-        runs[r["engine"],r["run"],r["created"]].append(r)
-    return dict(report(rows),runs=len(runs),recent=[
-        dict(engine=engine,id=key,created=created,**summarize(group))
-        for (engine,key,created),group in list(runs.items())[:25]])
+def history(db, owner, project):
+    """Aggregate all billed calls once. A resumed team has one run and several timestamps."""
+    groups = db.execute("""
+        WITH ledger AS (
+            SELECT CASE WHEN grouping(run)=0 THEN 'run'
+                        WHEN grouping(role)=0 THEN 'role' ELSE 'all' END AS kind,
+                   engine, run, role, profile, model, max(created) AS latest,
+                   count(*) AS calls,
+                   CASE WHEN count(prompt)=count(*) THEN coalesce(sum(prompt),0)::bigint END AS prompt,
+                   CASE WHEN count(completion)=count(*) THEN coalesce(sum(completion),0)::bigint END AS completion,
+                   CASE WHEN count(total)=count(*) THEN coalesce(sum(total),0)::bigint END AS total,
+                   coalesce(sum(cost_usd::numeric),0)::float8 AS known,
+                   count(*) - count(cost_usd) AS unpriced,
+                   count(*) FILTER (WHERE status='error') AS errors,
+                   coalesce(sum(ms),0) AS ms
+            FROM calder_usage WHERE owner=%s AND project=%s
+            GROUP BY GROUPING SETS ((), (role, profile, model), (engine, run))
+        ), ranked AS (
+            SELECT ledger.*, count(*) OVER (PARTITION BY kind) AS entries,
+                   row_number() OVER (PARTITION BY kind ORDER BY latest DESC,engine,run,role,profile,model) AS pos
+            FROM ledger
+        )
+        SELECT kind,engine,run,role,profile,model,latest,calls,prompt,completion,total,
+               known,unpriced,errors,ms,entries
+        FROM ranked WHERE kind <> 'run' OR pos <= 25 ORDER BY kind,pos""", (owner, project))
+    result = dict(runs=0, recent=[], by_role=[])
+    for kind, engine, run, role, profile, model, latest, calls, prompt, completion, total, known, unpriced, errors, ms, size in groups:
+        stats = dict(calls=calls, prompt=prompt, completion=completion, total=total,
+                     cost_usd=None if unpriced else known, known_usd=known, unpriced=unpriced,
+                     errors=errors, ms=round(ms, 3))
+        if kind == "run":
+            result["runs"] = size
+            result["recent"].append(dict(engine=engine, id=run, created=latest.astimezone(timezone.utc).isoformat(), **stats))
+        elif kind == "role":
+            result["by_role"].append(dict(role=role, profile=profile, model=model, **stats))
+        else:
+            result.update(stats)
+    return result

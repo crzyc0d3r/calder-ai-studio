@@ -2,17 +2,16 @@
 
 import json
 import os
-import sqlite3
-import tempfile
 import threading
 import unittest
 from contextlib import closing
 from http.client import HTTPConnection
 from http.cookies import SimpleCookie
 from http.server import ThreadingHTTPServer
-from pathlib import Path
 from unittest.mock import patch
 
+from calder import storage
+from calder.testing import server_workspace, workspace
 import run
 import studio
 
@@ -32,11 +31,8 @@ class StudioTests(unittest.TestCase):
     def setUpClass(cls):
         if not run.PRODUCTS:
             raise unittest.SkipTest("No product installed")
-        temp = tempfile.TemporaryDirectory()
-        cls.addClassCleanup(temp.cleanup)
-        db = patch.object(run, "DB", Path(temp.name) / "studio.sqlite3")
-        db.start()
-        cls.addClassCleanup(db.stop)
+        database = cls.enterClassContext(server_workspace())
+        cls.enterClassContext(patch.object(run, "DB", database))
         inference = patch.dict(os.environ, {"CALDER_MODEL": ""})
         inference.start()
         cls.addClassCleanup(inference.stop)
@@ -388,20 +384,21 @@ class StudioTests(unittest.TestCase):
     def test_saved_case_keeps_latest_event_and_recent_history_is_bounded(self):
         case = self.call("state")
         case["history"] = [{"action":"earlier"}, {"action":"current"}]
-        with closing(sqlite3.connect(":memory:")) as db:
-            studio.ensure_journal(db)
-            studio.ensure_journal(db)
-            first = studio.execute(db, "sample", self.product, case, {}, "Decision")
-            for _ in range(60):
-                last = studio.execute(db, "sample", self.product, case, {}, "Decision")
-            recent = studio.recent(db, "sample", self.product)
-            self.assertEqual(len(recent), 60)
-            self.assertEqual(recent[0]["id"], last["id"])
-            self.assertNotIn(first["id"], [row["id"] for row in recent])
-            archived = studio.load(db, "sample", self.product, first["id"])
-            self.assertEqual(archived["run"], first)
-            self.assertEqual(archived["case"]["history"], [{"action":"current"}])
-            self.assertEqual(case["history"][0]["action"], "earlier")
+        with workspace() as database:
+            with storage.connect(database) as db:
+                self.assertEqual(studio.recent(db, "sample", self.product), [])
+            with storage.connect(database) as db:
+                first = studio.execute(db, "sample", self.product, case, {}, "Decision")
+                for _ in range(60):
+                    last = studio.execute(db, "sample", self.product, case, {}, "Decision")
+                recent = studio.recent(db, "sample", self.product)
+                self.assertEqual(len(recent), 60)
+                self.assertEqual(recent[0]["id"], last["id"])
+                self.assertNotIn(first["id"], [row["id"] for row in recent])
+                archived = studio.load(db, "sample", self.product, first["id"])
+                self.assertEqual(archived["run"], first)
+                self.assertEqual(archived["case"]["history"], [{"action":"current"}])
+                self.assertEqual(case["history"][0]["action"], "earlier")
 
 
 if __name__ == "__main__":

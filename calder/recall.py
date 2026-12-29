@@ -21,15 +21,6 @@ def now():
     return datetime.now(timezone.utc).isoformat()
 
 
-def setup(db):
-    db.execute("""CREATE TABLE IF NOT EXISTS designer_feedback (
-      owner TEXT, project TEXT, run TEXT, created TEXT, rating INTEGER, question TEXT,
-      method TEXT, sources TEXT, PRIMARY KEY(owner,project,run))""")
-    db.execute("""CREATE TABLE IF NOT EXISTS designer_vectors (
-      owner TEXT, project TEXT, id TEXT, model TEXT, vector TEXT,
-      PRIMARY KEY(owner,project,id,model))""")
-
-
 def _age(date):
     return max(0, (datetime.now(timezone.utc)-datetime.fromisoformat(date)).total_seconds()/86400)
 
@@ -59,16 +50,29 @@ def _vectors(db,owner,project,notes,query):
     model=os.getenv("CALDER_EMBED_MODEL")
     if not model:
         raise ValueError("Configure CALDER_EMBED_MODEL to use semantic memory.")
-    cache={k:json.loads(v) for k,v in db.execute(
-        "SELECT id,vector FROM designer_vectors WHERE owner=? AND project=? AND model=?",
-        (owner,project,model)) if any(n["id"]==k for n in notes)}
-    new=[n for n in notes if n["id"] not in cache]
-    query_vector,*vectors=embed(["search_query: "+query]+["search_document: "+n["text"][:1200] for n in new])
-    for note,vec in zip(new,vectors,strict=True):
-        cache[note["id"]]=vec
-        db.execute("INSERT OR IGNORE INTO designer_vectors VALUES (?,?,?,?,?)",
-                   (owner,project,note["id"],model,json.dumps(vec)))
-    return {k:round(sum(a*b for a,b in zip(query_vector,v,strict=True)),5) for k,v in cache.items()}
+    scope = (owner, project, model, [note["id"] for note in notes])
+    cached = {row[0] for row in db.execute("""
+        SELECT id FROM designer_vectors
+        WHERE owner=%s AND project=%s AND model=%s AND id=ANY(%s::text[])""", scope)}
+    new = [note for note in notes if note["id"] not in cached]
+    query_vector,*vectors = embed(["search_query: "+query]+["search_document: "+n["text"][:1200] for n in new])
+    if new:
+        with db.cursor() as cursor:
+            cursor.executemany("""INSERT INTO designer_vectors VALUES (%s,%s,%s,%s,%s::vector)
+                               ON CONFLICT DO NOTHING""",
+                               [(owner,project,n["id"],model,json.dumps(v,allow_nan=False))
+                                for n,v in zip(new,vectors,strict=True)])
+    result = {}
+    # Notes are immutable. Search only the exact versions visible at this checkpoint.
+    for key,score in db.execute("""
+        SELECT id,CASE WHEN vector_dims(vector)=%s
+                       THEN -(vector <#> %s::vector) END AS similarity
+        FROM designer_vectors WHERE owner=%s AND project=%s AND model=%s AND id=ANY(%s::text[])
+        ORDER BY similarity DESC""", (len(query_vector), json.dumps(query_vector,allow_nan=False), *scope)):
+        if score is None:
+            raise ValueError("The embedding dimension changed. Use a new model ID and reindex.")
+        result[key] = round(score,5)
+    return result
 
 
 def rating(db,owner,project,run,value):
@@ -76,13 +80,12 @@ def rating(db,owner,project,run,value):
         raise ValueError("Choose helpful or unhelpful.")
     if run["status"]!="answered":
         raise ValueError("Rate a finished answer.")
-    db.execute("""INSERT INTO designer_feedback VALUES(?,?,?,?,?,?,?,?)
+    db.execute("""INSERT INTO designer_feedback VALUES(%s,%s,%s,%s,%s,%s,%s,%s)
         ON CONFLICT(owner,project,run) DO UPDATE SET rating=excluded.rating,created=excluded.created""",
         (owner,project,run["id"],now(),value,run["question"],run["method"],json.dumps(run["cited"])))
 
 
 def inspect(db,owner,project,query="",*,semantic=False,as_of=None):
-    setup(db)
     Memory(db,owner,project)
     if not isinstance(query,str) or len(query)>320:
         raise ValueError("Use up to 320 characters for memory search.")
@@ -91,7 +94,7 @@ def inspect(db,owner,project,query="",*,semantic=False,as_of=None):
     if as_of is not None and (type(as_of) is not int or as_of<1):
         raise ValueError("Invalid memory checkpoint.")
     rows=db.execute("""SELECT seq,id,kind,item_key,version,created,operation,body,source
-        FROM calder_memory_journal WHERE owner=? AND project=? AND (? IS NULL OR seq<=?)
+        FROM calder_memory_journal WHERE owner=%s AND project=%s AND (%s::bigint IS NULL OR seq<=%s)
         ORDER BY seq DESC LIMIT 500""",(owner,project,as_of,as_of))
     keys=set()
     active=[]
@@ -136,7 +139,7 @@ def inspect(db,owner,project,query="",*,semantic=False,as_of=None):
     patterns=[]
     if not as_of:
         for when,vote,q,method,sources in db.execute("""SELECT created,rating,question,method,sources
-              FROM designer_feedback WHERE owner=? AND project=? ORDER BY created DESC LIMIT 100""",(owner,project)):
+              FROM designer_feedback WHERE owner=%s AND project=%s ORDER BY created DESC LIMIT 100""",(owner,project)):
             overlap=related(q,query) if query else 1
             if overlap<.25:
                 continue

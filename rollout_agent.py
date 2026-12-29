@@ -30,15 +30,9 @@ def now():
     return datetime.now(timezone.utc).isoformat()
 
 
-def setup(db):
-    db.execute("""CREATE TABLE IF NOT EXISTS hotel_proposals (
-        owner TEXT,scenario INTEGER,id TEXT,revision INTEGER,created TEXT,
-        status TEXT,proposal TEXT,decision TEXT,PRIMARY KEY(owner,id))""")
-
-
 def pending(db, owner, case, revision):
     row = db.execute("""SELECT proposal FROM hotel_proposals
-        WHERE owner=? AND scenario=? AND revision=? AND status='pending'""", (owner, case, revision)).fetchone()
+        WHERE owner=%s AND scenario=%s AND revision=%s AND status='pending'""", (owner, case, revision)).fetchone()
     return json.loads(row[0]) if row else None
 
 
@@ -160,7 +154,7 @@ def inspect(db, owner, case, revision, role, actor, controls, reports):
 
 def history(db, owner, case):
     rows = db.execute("""SELECT status,proposal,decision FROM hotel_proposals
-        WHERE owner=? AND scenario=? ORDER BY rowid DESC""", (owner, case))
+        WHERE owner=%s AND scenario=%s ORDER BY seq DESC""", (owner, case))
     history = []
     for status, raw, decision in rows:
         p = json.loads(raw)
@@ -179,7 +173,7 @@ def process(db, owner, case, revision, role, actor, action, data, controls, repo
         command = prepare(candidate, data.get("inputs", {}), why, actor)
         payload = dict(id=token_hex(12), maker=actor or "Local operator", created=now(),
                        scenario=case, revision=revision, command=command)
-        db.execute("INSERT INTO hotel_proposals VALUES(?,?,?,?,?,?,?,NULL)",
+        db.execute("INSERT INTO hotel_proposals VALUES(%s,%s,%s,%s,%s,%s,%s,NULL)",
                    (owner,case,payload["id"],revision,payload["created"],"pending",json.dumps(payload)))
         return None
     if not p or data.get("id") != p["id"]:
@@ -200,11 +194,11 @@ def process(db, owner, case, revision, role, actor, action, data, controls, repo
     elif not isinstance(reason, str) or not 3 <= len(reason.strip()) <= 240:
         raise ValueError("Give a reason of 3 to 240 characters for returning this proposal.")
     decision = dict(actor=actor or "Local operator", at=now(), reason=reason, role=role)
-    db.execute("UPDATE hotel_proposals SET status=?, decision=? WHERE owner=? AND id=? AND status='pending'",
+    db.execute("UPDATE hotel_proposals SET status=%s, decision=%s WHERE owner=%s AND id=%s AND status='pending'",
                ("approved" if approve else "rejected",json.dumps(decision),owner,p["id"]))
     return p if approve else None
 
 
 def expire(db, owner, revision):
     db.execute("""UPDATE hotel_proposals SET status='superseded'
-                  WHERE owner=? AND status='pending' AND revision<?""",(owner,revision))
+                  WHERE owner=%s AND status='pending' AND revision<%s""",(owner,revision))

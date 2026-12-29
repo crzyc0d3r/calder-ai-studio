@@ -1,18 +1,21 @@
 """Isolated tests for the append-only Calder memory store."""
 
 import json
-import sqlite3
 import unittest
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
+import psycopg
+
+from calder import storage
+from calder.testing import workspace
 from calder.memory import Memory
 
 
 class MemoryTests(unittest.TestCase):
     def setUp(self):
-        self.db = sqlite3.connect(":memory:")
-        self.addCleanup(self.db.close)
+        database = self.enterContext(workspace())
+        self.db = self.enterContext(storage.connect(database))
         self.book = Memory(self.db, "tenant-a", "hotel")
 
     def test_scope_isolates_reads_writes_counts_and_retirement(self):
@@ -57,7 +60,7 @@ class MemoryTests(unittest.TestCase):
         self.assertEqual(self.book.recent(kind="semantic"), [restored])
 
     def test_generated_keys_and_utc_provenance_round_trip(self):
-        self.db.row_factory = sqlite3.Row
+        self.db.row_factory = psycopg.rows.dict_row
         first = self.book.remember("episodic", "One event\nTwo lines", "CASE/7")
         second = self.book.remember("episodic", "One event\nTwo lines")
         self.assertNotEqual(first["key"], second["key"])
@@ -68,7 +71,7 @@ class MemoryTests(unittest.TestCase):
         first["text"] = "Mutated a returned dict"
         self.assertEqual(self.book.recent(1), [second])
         self.assertEqual(self.book.recent()[1]["text"], "One event\nTwo lines")
-        self.assertIs(self.db.row_factory, sqlite3.Row)
+        self.assertIs(self.db.row_factory, psycopg.rows.dict_row)
         results = self.book.recall("event")
         self.assertEqual(json.loads(json.dumps(results, allow_nan=False)), results)
 
@@ -112,10 +115,11 @@ class MemoryTests(unittest.TestCase):
 
     def test_transactions_belong_to_the_caller(self):
         self.db.execute("CREATE TABLE unrelated(value INTEGER)")
+        self.db.commit()
         self.db.execute("INSERT INTO unrelated VALUES(1)")
         second = Memory(self.db, "tenant-a", "hotel")
         item = second.remember("semantic", "Uncommitted decision")
-        self.assertTrue(self.db.in_transaction)
+        self.assertEqual(self.db.info.transaction_status, psycopg.pq.TransactionStatus.INTRANS)
         self.assertEqual(self.book.recent(), [item])
         self.db.rollback()
         self.assertEqual(self.book.recent(), [])
@@ -129,9 +133,9 @@ class MemoryTests(unittest.TestCase):
 
     def test_journal_blocks_updates_and_deletes_in_isolated_database(self):
         item = self.book.remember("procedural", "Preserve original")
-        for statement in ("UPDATE calder_memory_journal SET body='changed' WHERE id=?",
-                          "DELETE FROM calder_memory_journal WHERE id=?"):
-            with self.assertRaisesRegex(sqlite3.IntegrityError, "append-only"):
+        for statement in ("UPDATE calder_memory_journal SET body='changed' WHERE id=%s",
+                          "DELETE FROM calder_memory_journal WHERE id=%s"):
+            with self.assertRaisesRegex(psycopg.IntegrityError, "append-only"), self.db.transaction():
                 self.db.execute(statement, (item["id"],))
         self.assertEqual(self.book.recent(), [item])
 

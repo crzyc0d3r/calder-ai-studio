@@ -1,15 +1,14 @@
 """Versioned agent library and a persistent, bounded state machine for team runs."""
-from contextlib import closing
 from copy import deepcopy
 from secrets import token_hex
 from threading import Event, Thread
 from time import monotonic, time
 import json
 import re
-import sqlite3
+from redis.exceptions import RedisError
 import zlib
 
-from . import designer, evidence, local, operations, providers, recall, supervisor, telemetry, usage
+from . import designer, evidence, local, operations, providers, recall, storage, supervisor, telemetry, usage
 from .evaluation import audit, tokens
 from .lab import sample
 from .runtime import excerpts
@@ -25,17 +24,6 @@ DEFAULT_AGENT = dict(name="Research analyst",role="Research the requested policy
     filter="",mcp="",arguments={})
 DEFAULT_FLOW = dict(name="Case investigation",limit=12,nodes=[])
 LIVE_SECONDS = 240
-
-
-def setup(db):
-    db.execute("""CREATE TABLE IF NOT EXISTS calder_team_specs(
-        owner TEXT,project TEXT,id TEXT PRIMARY KEY,created TEXT,kind TEXT,name TEXT,spec TEXT)""")
-    db.execute("""CREATE TABLE IF NOT EXISTS calder_team_runs(
-        owner TEXT,project TEXT,id TEXT PRIMARY KEY,created TEXT,status TEXT,name TEXT,updated TEXT,
-        wake REAL,lease TEXT,payload BLOB)""")
-    db.execute("CREATE INDEX IF NOT EXISTS team_due ON calder_team_runs(status,wake)")
-    db.execute("CREATE INDEX IF NOT EXISTS team_scope ON calder_team_runs(owner,project,created)")
-    db.execute("CREATE INDEX IF NOT EXISTS spec_scope ON calder_team_specs(owner,project,created)")
 
 
 def text(value, length, required=True):
@@ -134,7 +122,7 @@ def snapshot(db,owner,project,spec):
             if kind=="flow":
                 visit(result[uid]["spec"],depth)
             return
-        row=db.execute("SELECT spec FROM calder_team_specs WHERE owner=? AND project=? AND id=? AND kind=?",
+        row=db.execute("SELECT spec FROM calder_team_specs WHERE owner=%s AND project=%s AND id=%s AND kind=%s",
                        (owner,project,uid,kind)).fetchone()
         if not row or len(result)>=48:
             raise ValueError("Choose available versions from this project (48 maximum).")
@@ -229,11 +217,11 @@ def start(lab,db,owner,project,body,*,origin=None):
     payload=pack(st)
     key=token_hex(12)
     now=telemetry.now()
-    db.execute("BEGIN IMMEDIATE")
-    if db.execute("""SELECT COUNT(*) FROM calder_team_runs WHERE owner=? AND status IN
+    storage.lock(db,"team-submit",owner)
+    if db.execute("""SELECT COUNT(*) FROM calder_team_runs WHERE owner=%s AND status IN
                    ('ready','running','sleeping','review')""",(owner,)).fetchone()[0]>=12:
         raise ValueError("Finish or cancel an existing team run first.")
-    db.execute("INSERT INTO calder_team_runs VALUES (?,?,?,?,?,?,?,?,?,?)",
+    db.execute("INSERT INTO calder_team_runs VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                (owner,project,key,now,"ready",spec["name"],now,time(),"",payload))
     db.commit()
     WAKE.set()
@@ -389,64 +377,78 @@ def step(db,owner,project,st,log,charges):
 
 
 def claim(db):
+    """Take one due checkpoint and release its row lock before any model call."""
     now=time()
-    condition="status IN ('ready','sleeping','running') AND wake<=?"
-    row=db.execute("SELECT id FROM calder_team_runs WHERE "+condition+" ORDER BY updated LIMIT 1",(now,)).fetchone()
-    if not row:
-        return
     lease=token_hex(12)
-    with db:
-        db.execute("BEGIN IMMEDIATE")
-        r=db.execute("SELECT owner,project,id,status,payload FROM calder_team_runs WHERE id=? AND "+condition,
-                     (row[0],now)).fetchone()
-        if not r:
-            return
-        db.execute("UPDATE calder_team_runs SET status='running',lease=?,wake=? WHERE id=?",
-                   (lease,now+LIVE_SECONDS,row[0]))
-    return (*r,lease)
+    row=db.execute("""WITH due AS (
+            SELECT id,status FROM calder_team_runs
+            WHERE status IN ('ready','sleeping','running') AND wake<=%s
+            ORDER BY updated,id LIMIT 1 FOR UPDATE SKIP LOCKED
+        ) UPDATE calder_team_runs AS t SET status='running',lease=%s,wake=%s
+          FROM due WHERE t.id=due.id
+          RETURNING t.owner,t.project,t.id,due.status,t.payload,t.lease""",
+        (now,lease,now+LIVE_SECONDS)).fetchone()
+    db.commit()
+    return row
+
+
+def _poll(database):
+    """Coalesce concurrent scheduler polls. PostgreSQL fences the actual work."""
+    election=storage.redis_client().lock(f"calder:{database}:scheduler",timeout=10)
+    if not election.acquire(blocking=False):
+        return None
+    try:
+        with storage.connect(database) as db:
+            return claim(db)
+    finally:
+        try:
+            election.release()
+        except RedisError:
+            # The expiring lock must never discard an already committed checkpoint.
+            import logging
+            logging.getLogger(__name__).warning("Scheduler election will expire automatically.")
 
 
 def tick(database):
-    with closing(sqlite3.connect(database,timeout=8)) as db:
-        item=claim(db)
-        if not item:
-            return False
-        scope,project,key,previous,buf,lease=item
-        st=unpack(buf)
-        charges=[]
-        start_time=monotonic()
-        log=dict(at=telemetry.now(),tools=[])
-        status,wake="failed",0
-        with telemetry.measure(database,scope,project,"team",key) as metric:
-            try:
-                if previous=="running":
-                    raise ValueError("Worker interrupted. Execution stopped to avoid repeating any external calls.")
-                owner=operations.resolve(scope,database)
-                if not owner:
-                    raise ValueError("Account is no longer active.")
-                with operations.bind(owner):
-                    if previous=="sleeping":
-                        status=move(st,st.pop("pending"))
-                    if status!="finished":
+    item=_poll(database)
+    if not item:
+        return False
+    scope,project,key,previous,buf,lease=item
+    st=unpack(buf)
+    charges=[]
+    start_time=monotonic()
+    log=dict(at=telemetry.now(),tools=[])
+    status,wake="failed",0
+    with telemetry.measure(database,scope,project,"team",key) as metric:
+        try:
+            if previous=="running":
+                raise ValueError("Worker interrupted. Execution stopped to avoid repeating any external calls.")
+            owner=operations.resolve(scope,database)
+            if not owner:
+                raise ValueError("Account is no longer active.")
+            with operations.bind(owner):
+                if previous=="sleeping":
+                    status=move(st,st.pop("pending"))
+                if status!="finished":
+                    with storage.connect(database,owner=owner) as db:
                         status,wake=step(db,owner,project,st,log,charges)
-            except ValueError as exc:
-                status="limited" if isinstance(exc,supervisor.Stop) else "failed"
-                log["error"]=str(exc)[:250]
-            except Exception as exc:
-                log["error"]="Unable to finish this step ("+type(exc).__name__+")."
-            log.update(ms=round((monotonic()-start_time)*1000,2),status=status)
-            if status!="finished" or "node" in log:
-                st["history"].append(log)
-            metric.update(status=status,reason=log.get("error","")[:100])
-            with db:
-                db.execute("BEGIN IMMEDIATE")
-                updated=db.execute("""UPDATE calder_team_runs SET updated=?,status=?,wake=?,lease='',payload=?
-                    WHERE id=? AND status='running' AND lease=?""",
-                    (telemetry.now(),status,wake,pack(st),key,lease)).rowcount
-                if updated and charges:
-                    # Separate worker ticks append to one run's ledger.
-                    usage.save(db,scope,project,"team",key,telemetry.now(),charges,
-                               first=st["calls"]-len(charges))
+        except ValueError as exc:
+            status="limited" if isinstance(exc,supervisor.Stop) else "failed"
+            log["error"]=str(exc)[:250]
+        except Exception as exc:
+            log["error"]="Unable to finish this step ("+type(exc).__name__+")."
+        log.update(ms=round((monotonic()-start_time)*1000,2),status=status)
+        if status!="finished" or "node" in log:
+            st["history"].append(log)
+        metric.update(status=status,reason=log.get("error","")[:100])
+        with storage.connect(database,owner=scope) as db:
+            updated=db.execute("""UPDATE calder_team_runs SET updated=%s,status=%s,wake=%s,lease='',payload=%s
+                WHERE owner=%s AND project=%s AND id=%s AND status='running' AND lease=%s""",
+                (telemetry.now(),status,wake,pack(st),scope,project,key,lease)).rowcount
+            if updated and charges:
+                # Separate worker ticks append to one run's ledger.
+                usage.save(db,scope,project,"team",key,telemetry.now(),charges,
+                           first=st["calls"]-len(charges))
     return True
 
 
@@ -462,8 +464,6 @@ def serve(database):
                 logging.getLogger(__name__).exception("Team scheduler paused.")
             WAKE.wait(1.5)
             WAKE.clear()
-    with closing(sqlite3.connect(database,timeout=6)) as db,db:
-        setup(db)
     worker=Thread(target=pump,daemon=True,name="calder-team")
     worker.start()
     return worker
@@ -473,10 +473,10 @@ def index(db,owner,project):
     from . import mcp
     specs=[dict(id=i,created=t,kind=k,spec=json.loads(s)) for i,t,k,s in db.execute(
         """SELECT id,created,kind,spec FROM calder_team_specs
-            WHERE owner=? AND project=? ORDER BY created DESC LIMIT 200""",(owner,project))]
+            WHERE owner=%s AND project=%s ORDER BY created DESC LIMIT 200""",(owner,project))]
     runs=[dict(id=i,name=n,created=c,updated=u,status=s) for i,n,c,u,s in db.execute(
         """SELECT id,name,created,updated,status FROM calder_team_runs
-           WHERE owner=? AND project=? ORDER BY updated DESC LIMIT 50""",(owner,project))]
+           WHERE owner=%s AND project=%s ORDER BY updated DESC LIMIT 50""",(owner,project))]
     allowed=mcp.enabled() and operations.allow(owner,"mcp") and not operations.restricted(owner,project)
     return dict(specs=specs,runs=runs,agent=DEFAULT_AGENT,flow=DEFAULT_FLOW,
                 mcp=allowed,mcp_revision=mcp.revision() if allowed else "",
@@ -489,8 +489,7 @@ def handle(lab,owner,body):
         raise ValueError("Select an available project.")
     operations.guard(owner,dict(action="read",project=project))
     action=body.get("action")
-    with closing(sqlite3.connect(lab.database,timeout=6)) as db,db:
-        setup(db)
+    with storage.connect(lab.database,owner=owner) as db:
         if action=="index":
             return index(db,owner,project)
         if action=="monitor":
@@ -508,7 +507,7 @@ def handle(lab,owner,body):
             if kind=="flow":
                 snapshot(db,owner,project,spec)
             key=token_hex(12)
-            db.execute("INSERT INTO calder_team_specs VALUES(?,?,?,?,?,?,?)",
+            db.execute("INSERT INTO calder_team_specs VALUES(%s,%s,%s,%s,%s,%s,%s)",
                 (owner,project,key,telemetry.now(),kind,spec["name"],json.dumps(spec,allow_nan=False)))
             return dict(id=key)
         if action=="start":
@@ -518,9 +517,9 @@ def handle(lab,owner,body):
         key=text(body.get("id"),24)
         if action!="get":
             operations.require(owner,"run")
-            db.execute("BEGIN IMMEDIATE")
+        lock=" FOR UPDATE" if action!="get" else ""
         row=db.execute("""SELECT status,payload,wake FROM calder_team_runs
-                        WHERE owner=? AND project=? AND id=?""",(owner,project,key)).fetchone()
+                        WHERE owner=%s AND project=%s AND id=%s"""+lock,(owner,project,key)).fetchone()
         if not row:
             raise ValueError("Run unavailable.")
         status,buf,wake=row
@@ -542,8 +541,8 @@ def handle(lab,owner,body):
             st["history"][-1].update(decision="accepted" if body["accept"] else "returned",
                 guidance=st["tips"],target=target,decided=telemetry.now())
             status=move(st,target)
-        db.execute("UPDATE calder_team_runs SET updated=?,status=?,wake=0,lease='',payload=? WHERE id=?",
-                   (telemetry.now(),status,pack(st),key))
+        db.execute("UPDATE calder_team_runs SET updated=%s,status=%s,wake=0,lease='',payload=%s WHERE owner=%s AND project=%s AND id=%s",
+                   (telemetry.now(),status,pack(st),owner,project,key))
         db.commit()
         WAKE.set()
         return dict(id=key,status=status)

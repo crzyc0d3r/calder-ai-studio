@@ -33,4 +33,4 @@ Select **Allocate elsewhere** to simulate another order taking both machines. Bo
 
 The order, costs, traffic, times, carrier rates, supervisor review and receiving events are synthetic. The original map is schematic. The demo has no GPS feed, external carrier, payment integration or separate supervisor identity.
 
-Run `python -S -B -m unittest test_product` from this directory to exercise schedule boundaries, approval invalidation, route changes, delivery order, charge accounting and compatibility with earlier saved records.
+Run `python -B -m unittest test_product` from this directory to exercise schedule boundaries, approval invalidation, route changes, delivery order, charge accounting and compatibility with earlier saved records.

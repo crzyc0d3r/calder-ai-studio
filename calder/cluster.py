@@ -8,17 +8,16 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 import json
 import math
 import os
-from pathlib import Path
 import re
 import secrets
-import sqlite3
+import psycopg
 import ssl
-import tempfile
 from threading import Thread, Event
 import time
 from urllib.parse import urlsplit
 
-from . import operations as ops, worker
+from . import operations as ops, storage, worker
+from .testing import workspace
 from .lab import Workbench
 
 URL="http://127.0.0.1:48921"
@@ -37,8 +36,8 @@ def _scopes(org):
         if org!="Local":
             raise ValueError()
         return None
-    with closing(sqlite3.connect(accounts,timeout=5)) as db:
-        return [row[0] for row in db.execute("SELECT scope FROM ops_accounts WHERE org=?",(org,))]
+    with storage.connect(accounts) as db:
+        return [row[0] for row in db.execute("SELECT scope FROM ops_accounts WHERE org=%s",(org,))]
 
 
 def _authorize(scope,database,org):
@@ -66,34 +65,39 @@ def _dispatch(lab,org,action,body):
     if not isinstance(body,dict) or not re.fullmatch("[a-f0-9]{16}",body.get("worker","")):
         raise ValueError()
     key="net:"+ops._digest(org)[:16]+":"+body["worker"]
-    with closing(sqlite3.connect(lab.database,timeout=8)) as db:
-        if action=="claim":
-            job=worker.claim(db,key,lab.projects,owners=_scopes(org))
-            if not job:
-                return {"job":None}
-            try:
-                owner=_authorize(job["owner"],lab.database,org)
-                payload={k:job["payload"][k] for k in ("question","mode")}
-                with ops.bind(owner):
-                    case=worker.capture(lab,owner,job["project"],job["payload"])
-                # Send only the offline inputs, excluding owner IDs and connector credentials.
-                snapshot=ops.redact({k:case[k] for k in ("docs","facts","checks","version") if k in case})
-                snapshot["docs"]=[{k:d[k] for k in ("id","title","text","kind") if k in d}
-                                  for d in snapshot["docs"]]
-                out={"job":dict(id=job["id"],fence=job["fence"],snapshot=snapshot,payload=payload)}
-                if len(json.dumps(out,allow_nan=False))>LIMIT:
-                    raise ValueError()
-                _authorize(job["owner"],lab.database,org)
-                return out if worker.renew(db,job) else {"job":None}
-            except Exception:
+    if action=="claim":
+        scopes=_scopes(org)
+        with storage.connect(lab.database) as db:
+            job=worker.claim(db,key,lab.projects,owners=scopes)
+        if not job:
+            return {"job":None}
+        try:
+            owner=_authorize(job["owner"],lab.database,org)
+            payload={k:job["payload"][k] for k in ("question","mode")}
+            with ops.bind(owner):
+                case=worker.capture(lab,owner,job["project"],job["payload"])
+            # Send only the offline inputs, excluding owner IDs and connector credentials.
+            snapshot=ops.redact({k:case[k] for k in ("docs","facts","checks","version") if k in case})
+            snapshot["docs"]=[{k:d[k] for k in ("id","title","text","kind") if k in d}
+                              for d in snapshot["docs"]]
+            out={"job":dict(id=job["id"],fence=job["fence"],snapshot=snapshot,payload=payload)}
+            if len(json.dumps(out,allow_nan=False))>LIMIT:
+                raise ValueError()
+            _authorize(job["owner"],lab.database,org)
+        except Exception:
+            with storage.connect(lab.database) as db:
                 worker.finish(db,job,{"error":"Check source access and snapshot size."},failed=True)
-                return {"job":None}
-        jid=worker._job_id(body.get("id"))
-        fence=body.get("fence")
-        if not isinstance(fence,str) or not re.fullmatch("[0-9a-f]{32}",fence):
-            raise ValueError()
-        row=db.execute("""SELECT owner,project FROM ops_jobs WHERE id=? AND worker=? AND fence=?
-                          AND state='running' AND lease>?""",(jid,key,fence,time.time())).fetchone()
+            return {"job":None}
+        with storage.connect(lab.database) as db:
+            return out if worker.renew(db,job) else {"job":None}
+    jid=worker._job_id(body.get("id"))
+    fence=body.get("fence")
+    if not isinstance(fence,str) or not re.fullmatch("[0-9a-f]{32}",fence):
+        raise ValueError()
+    with storage.connect(lab.database) as db:
+        row=db.execute("""SELECT owner,project FROM ops_jobs WHERE id=%s AND worker=%s AND fence=%s
+                          AND state='running' AND lease>extract(epoch FROM clock_timestamp())""",
+                       (jid,key,fence)).fetchone()
         if not row:
             return {"accepted":False}
         job=dict(id=jid,fence=fence,project=row[1])
@@ -103,8 +107,7 @@ def _dispatch(lab,org,action,body):
             worker.finish(db,job,{"error":"Account grant changed."},failed=True)
             return {"accepted":False}
         if action=="renew":
-            with db:
-                worker._heartbeat(db,key,lab.projects,time.time())
+            worker._heartbeat(db,key,lab.projects,time.time())
             return {"accepted":worker.renew(db,job)}
         if action=="finish":
             result=body.get("result")
@@ -162,7 +165,7 @@ class _Broker(BaseHTTPRequestHandler):
             result=_dispatch(self.server.lab,self.server.org,self.path[1:],json.loads(raw))
         except (ValueError,TypeError,KeyError,RecursionError,OverflowError):
             return self.reply(400,{})
-        except sqlite3.Error:
+        except psycopg.Error:
             return self.reply(503,{})
         self.reply(200,result)
 
@@ -177,13 +180,11 @@ def broker(lab,token,*,host="127.0.0.1",port=48921,org="",cert=None,key=None):
     if accounts:
         org=ops._identity(org)
         if not ops.healthy(lab.database) or not _scopes(org):
-            raise ValueError("Choose a provisioned CALDER_BROKER_ORG and valid accounts file.")
+            raise ValueError("Choose a provisioned CALDER_BROKER_ORG and a valid accounts schema.")
     elif org or ops._proxy_active():
         raise ValueError("An organization broker requires an account directory.")
     else:
         org="Local"
-    with closing(sqlite3.connect(lab.database,timeout=8)) as db:
-        worker.schema(db)
     if cert:
         ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.minimum_version=ssl.TLSVersion.TLSv1_2
@@ -218,7 +219,7 @@ def _send(url,action,token="",**body):
         with closing(conn.getresponse()) as r:
             if r.status in (429,502,503,504):
                 raise ConnectionError("Broker temporarily unavailable.")
-            if r.status!=200 or r.getheader("Content-Type")!="application/json":
+            if r.status!=200 or r.headers.get_content_type()!="application/json":
                 raise ValueError("Broker declined the request (HTTP "+str(r.status)+").")
             raw=r.read(LIMIT+1)
             if len(raw)>LIMIT:
@@ -280,8 +281,7 @@ def load(jobs=24,workers=4):
         raise ValueError("Choose 1–500 jobs and 1–16 workers.")
     if os.environ.get("CALDER_ACCOUNTS") or ops._proxy_active():
         raise ValueError("Run this isolated benchmark in a clean shell without account or proxy settings.")
-    with tempfile.TemporaryDirectory() as folder:
-        db=Path(folder)/"benchmark.sqlite3"
+    with workspace() as db:
         lab=Workbench(db)
         token=secrets.token_urlsafe(32)
         for i in range(jobs):
@@ -300,7 +300,7 @@ def load(jobs=24,workers=4):
             with ThreadPoolExecutor(workers) as pool:
                 timings=sorted(n for batch in pool.map(drain,range(workers)) for n in batch)
             duration=time.perf_counter()-start
-        with closing(sqlite3.connect(db)) as conn:
+        with storage.connect(db) as conn:
             completed=conn.execute("SELECT count(*) FROM ops_jobs WHERE state='completed' AND attempts=1").fetchone()[0]
         if completed!=jobs or len(timings)!=jobs:
             raise ValueError("Not all jobs completed in one attempt.")
@@ -314,7 +314,7 @@ def main():
     host=modes.add_parser("broker")
     host.add_argument("--host",default="127.0.0.1")
     host.add_argument("--port",type=int,default=48921)
-    host.add_argument("--db",type=Path)
+    host.add_argument("--db",help="PostgreSQL workspace schema")
     host.add_argument("--suite",action="store_true")
     host.add_argument("--cert")
     host.add_argument("--key")
@@ -345,7 +345,7 @@ def main():
                     run.DB=args.db
                 lab=lab_bridge.build(run.DB,run.PRODUCTS,run.transact)
             else:
-                lab=Workbench(args.db or "calder.sqlite3")
+                lab=Workbench(args.db or storage.database("calder"))
             with broker(lab,token,host=args.host,port=args.port,cert=args.cert,key=args.key,
                         org=os.environ.get("CALDER_BROKER_ORG","")) as server:
                 print("Broker ready on port",server.server_port,flush=True)

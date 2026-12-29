@@ -2,11 +2,10 @@
 from copy import deepcopy
 import json
 import os
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+from calder.testing import workspace
 from calder.lab import DEMO, Workbench, sample
 
 
@@ -24,9 +23,8 @@ def method(run, name):
 
 class ExperimentTests(unittest.TestCase):
     def setUp(self):
-        root = self.enterContext(TemporaryDirectory())
         self.enterContext(patch.dict(os.environ, {"CALDER_MODEL": ""}))
-        self.database = Path(root) / "evaluations.sqlite3"
+        self.database = self.enterContext(workspace())
         self.bench = Workbench(self.database, {"atlas": DEMO, "other": DEMO})
 
     def call(self, action, *, owner="operator", project="atlas", **payload):

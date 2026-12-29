@@ -38,18 +38,9 @@ def _money(cents):
     return "$" + (f"{cents/100:,.2f}" if cents % 100 else f"{cents//100:,}")
 
 
-def _schema(db):
-    db.execute("""CREATE TABLE IF NOT EXISTS hotel_rollouts (
-        owner TEXT PRIMARY KEY, revision INTEGER NOT NULL, scenario INTEGER NOT NULL, state TEXT NOT NULL)""")
-    db.execute("""CREATE TABLE IF NOT EXISTS hotel_events (
-        owner TEXT NOT NULL, revision INTEGER NOT NULL, scenario INTEGER NOT NULL,
-        request_id TEXT NOT NULL, event TEXT NOT NULL,
-        PRIMARY KEY(owner, revision), UNIQUE(owner,request_id))""")
-
-
 def _events(db, owner, scenario):
     return [json.loads(row[0]) for row in db.execute(
-        "SELECT event FROM hotel_events WHERE owner=? AND scenario=? ORDER BY revision", (owner, scenario))]
+        "SELECT event FROM hotel_events WHERE owner=%s AND scenario=%s ORDER BY revision", (owner, scenario))]
 
 
 def _nodes(s, reports):
@@ -387,8 +378,8 @@ def _commit(db, owner, case, s, rev, role, actor, key, action, data, approved):
     if approved:
         event["agent"] = dict(id=approved["id"], maker=approved["maker"], revision=approved["revision"],
                               tool=approved["command"]["tool"], source_ids=approved["command"]["source_ids"])
-    db.execute("INSERT INTO hotel_events VALUES(?,?,?,?,?)", (owner,rev,case,key,json.dumps(event)))
-    db.execute("""INSERT INTO hotel_rollouts VALUES(?,?,?,?) ON CONFLICT(owner) DO UPDATE SET
+    db.execute("INSERT INTO hotel_events VALUES(%s,%s,%s,%s,%s)", (owner,rev,case,key,json.dumps(event)))
+    db.execute("""INSERT INTO hotel_rollouts VALUES(%s,%s,%s,%s) ON CONFLICT(owner) DO UPDATE SET
                   revision=excluded.revision, scenario=excluded.scenario, state=excluded.state""",
                (owner,rev,case,json.dumps(s)))
     agent.expire(db,owner,rev)
@@ -403,13 +394,9 @@ def handle(db, owner, body, role="admin", *, actor=None):
         raise ValueError("Choose a valid rollout workspace and role.")
     if actor is not None and (not isinstance(actor, str) or not actor.strip()):
         raise ValueError("Identify the current operator.")
-    _schema(db)
-    agent.setup(db)
-    books.setup(db)
-    db.execute("""CREATE TABLE IF NOT EXISTS hotel_requests (
-        owner TEXT,request_id TEXT,scenario INTEGER,revision INTEGER,at TEXT,request TEXT,
-        PRIMARY KEY(owner,request_id))""")
-    row = db.execute("SELECT revision,scenario,state FROM hotel_rollouts WHERE owner=?", (owner,)).fetchone()
+    from calder import storage
+    storage.lock(db, "rollout", owner)
+    row = db.execute("SELECT revision,scenario,state FROM hotel_rollouts WHERE owner=%s", (owner,)).fetchone()
     rev, case, s = (row[0], row[1], json.loads(row[2])) if row else (0, 1, _initial())
     action = body.get("action", "state")
     replayed = None
@@ -430,9 +417,9 @@ def handle(db, owner, body, role="admin", *, actor=None):
             raise ValueError("Viewers cannot change a rollout.")
         request = dict(action=action, data=data, actor=actor or "Local operator", revision=body["revision"])
         canonical = json.dumps(request, sort_keys=True, allow_nan=False)
-        previous = db.execute("SELECT revision,request FROM hotel_requests WHERE owner=? AND request_id=?", (owner,key)).fetchone()
+        previous = db.execute("SELECT revision,request FROM hotel_requests WHERE owner=%s AND request_id=%s", (owner,key)).fetchone()
         if not previous:
-            legacy = db.execute("SELECT event FROM hotel_events WHERE owner=? AND request_id=?", (owner,key)).fetchone()
+            legacy = db.execute("SELECT event FROM hotel_events WHERE owner=%s AND request_id=%s", (owner,key)).fetchone()
             if legacy:
                 old = json.loads(legacy[0])
                 previous = (old["revision"],json.dumps(dict(action=old["action"],data=old["data"],actor=old["actor"],
@@ -465,7 +452,7 @@ def handle(db, owner, body, role="admin", *, actor=None):
                 books.change(db,owner,case,role,action,data)
             if execute:
                 rev,case,s = _commit(db,owner,case,s,rev,role,actor,key,action,data,approved)
-            db.execute("INSERT INTO hotel_requests VALUES(?,?,?,?,?,?)",
+            db.execute("INSERT INTO hotel_requests VALUES(%s,%s,%s,%s,%s,%s)",
                        (owner,key,case,rev,agent.now(),canonical))
     reports = _reports(s)
     nodes = _nodes(s, reports)

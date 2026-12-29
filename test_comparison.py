@@ -3,10 +3,9 @@ import json
 import os
 import unittest
 from copy import deepcopy
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+from calder.testing import workspace
 import research
 from calder import providers
 from calder.experiments import run_experiment, compare
@@ -52,8 +51,8 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual(result["methods"][0]["rows"][0]["usage"]["by_role"][0]["role"],"writer")
 
     def test_interrupted_run_saves_measured_rows_and_ledger_without_scoring_untested_cases(self):
-        with TemporaryDirectory() as root:
-            lab=Workbench(Path(root)/"partial.sqlite3")
+        with workspace() as database:
+            lab=Workbench(database)
             def request(action,**options):
                 return lab.open("reviewer","atlas",dict(action="eval_"+action,**options),
                                 on_event=lambda e:e["done"]<3)
@@ -223,8 +222,8 @@ class ComparisonTests(unittest.TestCase):
             chat.assert_not_called()
 
     def test_reviewed_suite_saved_and_reopened_with_both_methods(self):
-        with TemporaryDirectory() as root:
-            lab=Workbench(Path(root)/"review.sqlite3")
+        with workspace() as database:
+            lab=Workbench(database)
             def request(action,**options):
                 return lab.open("reviewer","atlas",dict(action="eval_"+action,**options))
             source=dict(include=False,count=3,files=[dict(title="Freight",text=TEXT)])

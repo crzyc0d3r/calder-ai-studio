@@ -11,13 +11,11 @@ def _specs(db, owner, project, uid=None):
     """Match the scope of the builder. Never accept a client-supplied definition."""
     operations.guard(owner, dict(action="read", project=project))
     for table, kind, limit in (("calder_team_specs", "kind", 200), ("designer_versions", "'designer'", 50)):
-        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
-            continue
-        sql = f"SELECT id, {kind}, name, created, spec FROM {table} WHERE owner=? AND project=?"
+        sql = f"SELECT id, {kind}, name, created, spec FROM {table} WHERE owner=%s AND project=%s"
         if uid is None:
-            yield from db.execute(sql + " ORDER BY created DESC LIMIT ?", (owner, project, limit))
+            yield from db.execute(sql + " ORDER BY created DESC LIMIT %s", (owner, project, limit))
         else:
-            yield from db.execute(sql + " AND id=?", (owner, project, uid))
+            yield from db.execute(sql + " AND id=%s", (owner, project, uid))
 
 
 def _resolve(db, owner, project, row):

@@ -17,16 +17,9 @@ EXAMPLES = {
 }
 
 
-def ensure_journal(db):
-    db.execute("""CREATE TABLE IF NOT EXISTS runs (
-        id TEXT PRIMARY KEY, owner TEXT, product TEXT, created TEXT,
-        version INTEGER, origin TEXT, question TEXT, status TEXT, duration REAL, payload BLOB)""")
-    db.execute("CREATE INDEX IF NOT EXISTS recent_runs ON runs(owner,product,created DESC)")
-
-
 def recent(db,user,slug):
     rows=db.execute("""SELECT id,created,version,origin,question,status,duration FROM runs
-        WHERE owner=? AND product=? ORDER BY created DESC LIMIT 60""",(user,slug))
+        WHERE owner=%s AND product=%s ORDER BY created DESC LIMIT 60""",(user,slug))
     keys=("id","created","version","origin","question","status","duration")
     return [dict(zip(keys,row)) for row in rows]
 
@@ -36,7 +29,7 @@ def decisions(db,user,slug,version):
     rows=db.execute("""SELECT e.revision,e.at,e.summary,r.id
         FROM events AS e LEFT JOIN runs AS r
         ON r.owner=e.user AND r.product=e.product AND r.version=e.revision AND r.origin='Decision'
-        WHERE e.user=? AND e.product=? AND e.revision<=?
+        WHERE e.user=%s AND e.product=%s AND e.revision<=%s
         ORDER BY e.revision DESC LIMIT 60""",(user,slug,version))
     return [dict(version=revision,at=at,summary=summary,id=key) for revision,at,summary,key in rows]
 
@@ -44,7 +37,7 @@ def decisions(db,user,slug,version):
 def load(db,user,slug,key):
     if not isinstance(key,str) or len(key)!=24:
         raise ValueError("Invalid run reference.")
-    row=db.execute("SELECT payload FROM runs WHERE owner=? AND product=? AND id=?",
+    row=db.execute("SELECT payload FROM runs WHERE owner=%s AND product=%s AND id=%s",
                    (user,slug,key)).fetchone()
     if not row:
         raise ValueError("This run is unavailable in this workspace.")
@@ -71,7 +64,7 @@ def execute(db,user,slug,case,body,origin,*,on_event=None):
     usage.save(db,user,slug,"chain",key,result["created"],rows)
     saved=dict(case,history=case.get("history",[])[-1:])
     blob=zlib.compress(json.dumps({"case":saved,"run":result},allow_nan=False).encode())
-    db.execute("INSERT INTO runs VALUES (?,?,?,?,?,?,?,?,?,?)",
+    db.execute("INSERT INTO runs VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                (key,user,slug,result["created"],case["version"],origin,question,result["status"],
                 result["duration"],blob))
     return result

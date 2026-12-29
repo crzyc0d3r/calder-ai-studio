@@ -45,7 +45,7 @@ In **Experiments**, open any changed outcome to see both traces. Each shows the 
 
 The offline generator proposes up to 80 unique cases. The same source snapshot, seed, count and generator version reproduce its selection. Older saved suites keep the actual questions. Use up to 12 UTF-8 text, Markdown, CSV or simple text PDF files, each at most 5 MB, with 100,000 text characters total. CSV is read as text. The reader has no OCR. It cannot decode arbitrary PDF fonts, encrypted files or scanned pages. Long files become separate evidence passages.
 
-**Import labels** accepts an array of objects or the cases in an exported suite. Use the IDs shown under **Inspect all sources**. Imports start in a separate draft suite using the selected source snapshot. **Export report** includes the frozen documents, labels, configuration, observed outputs and timings. Use only synthetic data. The SQLite journal keeps historical text and review names on this machine. Session and project keys isolate the views in the app. Anyone with access to the database file can read its data.
+**Import labels** accepts an array of objects or the cases in an exported suite. Use the IDs shown under **Inspect all sources**. Imports start in a separate draft suite using the selected source snapshot. **Export report** includes the frozen documents, labels, configuration, observed outputs and timings. Use only synthetic data. The PostgreSQL journal retains historical text and review names. Session and project keys isolate the views in the app. Limit access to the database and exported reports.
 
 ## Reproducible example
 

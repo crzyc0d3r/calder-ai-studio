@@ -1,7 +1,6 @@
-"""Black-box checks of the local HTTP workspaces with an isolated SQLite file."""
+"""Black-box checks of the local HTTP workspaces with an isolated PostgreSQL schema."""
 
 import json
-import tempfile
 import threading
 import unittest
 import zlib
@@ -9,9 +8,9 @@ from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPConnection
 from http.cookies import SimpleCookie
 from http.server import ThreadingHTTPServer
-from pathlib import Path
 from unittest.mock import patch
 
+from calder.testing import server_workspace
 import run
 
 
@@ -20,11 +19,8 @@ class WorkspaceTests(unittest.TestCase):
     def setUpClass(cls):
         if not run.PRODUCTS:
             raise unittest.SkipTest("No product workspace installed")
-        directory = tempfile.TemporaryDirectory()
-        cls.addClassCleanup(directory.cleanup)
-        database = patch.object(run, "DB", Path(directory.name) / "test.sqlite3")
-        database.start()
-        cls.addClassCleanup(database.stop)
+        database = cls.enterClassContext(server_workspace())
+        cls.enterClassContext(patch.object(run, "DB", database))
         server = ThreadingHTTPServer(("127.0.0.1", 0), run.Workspace)
         cls.addClassCleanup(server.server_close)
         if server.server_port == 48850:

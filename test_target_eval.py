@@ -1,11 +1,10 @@
 """Saved target experiments through the public API with isolated storage and no provider I/O."""
 import json
 import os
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+from calder.testing import workspace
 from calder import designer, operations, providers, teams
 from calder.lab import DEMO, Workbench
 
@@ -20,9 +19,9 @@ class SavedTargetTests(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, CALDER_MODEL="", CALDER_OLLAMA_MODEL="",
                                      CALDER_PROVIDERS_JSON="[]", CALDER_ACCOUNTS=""))
         self.writer = self.enterContext(patch("calder.providers._send", side_effect=AssertionError("Unexpected call")))
-        path = Path(self.enterContext(TemporaryDirectory())) / "eval.sqlite3"
-        self.owner = operations.Owner("operator", path)
-        self.lab = Workbench(path, {"atlas": DEMO, "other": DEMO})
+        database = self.enterContext(workspace())
+        self.owner = operations.Owner("operator", database)
+        self.lab = Workbench(database, {"atlas": DEMO, "other": DEMO})
         source = dict(include=False, files=[dict(title="Dispatch note", text=FACT)])
         draft = self.api("prepare", source=source)
         self.suite = self.api("save", source=source, fingerprint=draft["fingerprint"],

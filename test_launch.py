@@ -1,11 +1,10 @@
 """Shared Ask agent and Studio launcher with temporary journals and stubbed providers."""
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest.mock import patch
 import json
 import os
 import unittest
 
+from calder.testing import workspace
 from calder import designer, launch, operations, providers, teams
 from calder.lab import DEMO, Workbench
 
@@ -17,8 +16,7 @@ REPLY = dict(content=json.dumps(dict(claims=[dict(text=ANSWER, citations=[1])]))
 
 class LauncherTests(unittest.TestCase):
     def setUp(self):
-        directory = Path(self.enterContext(TemporaryDirectory()))
-        self.lab = Workbench(directory/"launch.sqlite3", {"atlas": DEMO, "another": DEMO})
+        self.lab = Workbench(self.enterContext(workspace()), {"atlas": DEMO, "another": DEMO})
         self.owner = operations.Owner("owner", self.lab.database)
         self.enterContext(patch.dict(os.environ, CALDER_MODEL="local-saved", CALDER_OLLAMA_MODEL="",
                                      CALDER_ACCOUNTS="", CALDER_PROVIDERS_JSON="[]"))

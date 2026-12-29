@@ -13,12 +13,13 @@ from http.client import HTTPSConnection, HTTPException
 from http.cookies import SimpleCookie
 import json
 import os
-from pathlib import Path
 import re
 import secrets
-import sqlite3
+import psycopg
 import time
 from urllib.parse import parse_qs, urlencode, urlsplit
+
+from . import storage
 
 
 ROLES = {
@@ -68,7 +69,7 @@ class Owner(str):
 def team(owner):
     """Only the connected business timeline is shared by an organization."""
     if getattr(owner, "accounts", None):
-        return "org:" + _digest(str(Path(owner.accounts).resolve()) + "\0" + owner.org)
+        return "org:" + _digest(str(owner.accounts) + "\0" + owner.org)
     return str(owner)
 
 
@@ -147,28 +148,6 @@ def protect(owner, value):
     return redact(value) if getattr(owner, "accounts", None) else value
 
 
-def _journal(db):
-    db.execute("""CREATE TABLE IF NOT EXISTS ops_audit (
-        id INTEGER PRIMARY KEY, owner TEXT NOT NULL, created TEXT NOT NULL,
-        event TEXT NOT NULL, detail TEXT NOT NULL)""")
-    db.execute("CREATE INDEX IF NOT EXISTS ops_audit_scope ON ops_audit(owner,created)")
-
-
-def _accounts(db):
-    _journal(db)
-    db.execute("""CREATE TABLE IF NOT EXISTS ops_accounts(
-        org TEXT NOT NULL, name TEXT NOT NULL, scope TEXT UNIQUE NOT NULL,
-        salt BLOB NOT NULL, verifier BLOB NOT NULL, policy TEXT NOT NULL,
-        PRIMARY KEY(org, name))""")
-    db.execute("""CREATE TABLE IF NOT EXISTS ops_sessions(
-        digest TEXT PRIMARY KEY, scope TEXT NOT NULL, expires INTEGER NOT NULL)""")
-    db.execute("""CREATE TABLE IF NOT EXISTS ops_attempts(
-        identity TEXT PRIMARY KEY, start INTEGER NOT NULL, count INTEGER NOT NULL)""")
-    db.execute("""CREATE TABLE IF NOT EXISTS ops_counters(
-        owner TEXT NOT NULL, day TEXT NOT NULL, kind TEXT NOT NULL, amount INTEGER NOT NULL,
-        PRIMARY KEY(owner, day, kind))""")
-
-
 def provision(path, org, name, role, *, password=None, docs=None, denied=(), daily=100, calls=200):
     """CLI-only. Updating grants invalidates sessions and changes the entire storage namespace."""
     org, name = _identity(org), _identity(name)
@@ -185,25 +164,24 @@ def provision(path, org, name, role, *, password=None, docs=None, denied=(), dai
         raise ValueError("Use a passphrase of 12–256 characters.")
     policy = json.dumps(dict(role=role,docs=docs,denied=list(denied),daily=daily,calls=calls))
     scope = "u:" + secrets.token_hex(24)
-    with closing(sqlite3.connect(path)) as db, db:
-        _accounts(db)
+    with storage.connect(path) as db:
         if password is None:
-            changes = db.execute("UPDATE ops_accounts SET policy=?,scope=? WHERE org=? AND name=?",
+            changes = db.execute("UPDATE ops_accounts SET policy=%s,scope=%s WHERE org=%s AND name=%s",
                                  (policy,scope,org,name))
             if not changes.rowcount:
                 raise ValueError("Account was not found.")
         else:
             salt = secrets.token_bytes(24)
             try:
-                db.execute("INSERT INTO ops_accounts VALUES(?,?,?,?,?,?)",
+                db.execute("INSERT INTO ops_accounts VALUES(%s,%s,%s,%s,%s,%s)",
                            (org,name,scope,salt,_password(password,salt),policy))
-            except sqlite3.IntegrityError:
+            except psycopg.errors.UniqueViolation:
                 raise ValueError("Account already exists.") from None
         _record(db, scope, "access.granted", role)
 
 
 def _load(db, scope, database, accounts):
-    row=db.execute("SELECT org, name, policy FROM ops_accounts WHERE scope=?", (scope,)).fetchone()
+    row=db.execute("SELECT org, name, policy FROM ops_accounts WHERE scope=%s", (scope,)).fetchone()
     if row:
         return Owner(scope, database, accounts=accounts, org=row[0], name=row[1], **json.loads(row[2]))
 
@@ -212,7 +190,7 @@ def resolve(scope, database):
     """Workers recheck current grants. Old jobs cannot cross authentication modes."""
     path = os.environ.get("CALDER_ACCOUNTS")
     if path:
-        with closing(sqlite3.connect(path)) as db:
+        with storage.connect(path) as db:
             return _load(db,scope,database,path)
     if not scope.startswith("u:"):
         return Owner(scope,database)
@@ -224,25 +202,25 @@ def _login(path, org, name, password):
         return
     identity = _digest(org+"\0"+name)
     now = int(time.time())
-    with closing(sqlite3.connect(path,timeout=8)) as db, db:
-        db.execute("BEGIN IMMEDIATE")
-        attempt=db.execute("SELECT start,count FROM ops_attempts WHERE identity=?", (identity,)).fetchone()
+    with storage.connect(path) as db:
+        storage.lock(db,"login",identity)
+        attempt=db.execute("SELECT start,count FROM ops_attempts WHERE identity=%s", (identity,)).fetchone()
         if attempt and attempt[0]+300>now and attempt[1]>=6:
             raise ValueError("Too many attempts. Try again in five minutes.")
-        db.execute("""INSERT INTO ops_attempts VALUES(?,?,1)
+        db.execute("""INSERT INTO ops_attempts VALUES(%s,%s,1)
             ON CONFLICT(identity) DO UPDATE SET
-            start=CASE WHEN start+300<=excluded.start THEN excluded.start ELSE start END,
-            count=CASE WHEN start+300<=excluded.start THEN 1 ELSE count+1 END""", (identity,now))
-        row=db.execute("SELECT scope,salt,verifier FROM ops_accounts WHERE org=? AND name=?", (org,name)).fetchone()
+            start=CASE WHEN ops_attempts.start+300<=excluded.start THEN excluded.start ELSE ops_attempts.start END,
+            count=CASE WHEN ops_attempts.start+300<=excluded.start THEN 1 ELSE ops_attempts.count+1 END""", (identity,now))
+        row=db.execute("SELECT scope,salt,verifier FROM ops_accounts WHERE org=%s AND name=%s", (org,name)).fetchone()
         check=_password(password,row[1] if row else bytes(24))
         if not row or not hmac.compare_digest(check,row[2]):
             if row:
                 _record(db,row[0],"login.failed")
             return
         token = secrets.token_urlsafe(32)
-        db.execute("DELETE FROM ops_attempts WHERE identity=?", (identity,))
-        db.execute("DELETE FROM ops_sessions WHERE expires<=?", (now,))
-        db.execute("INSERT INTO ops_sessions VALUES(?,?,?)", (_digest(token),row[0],now+_SESSION))
+        db.execute("DELETE FROM ops_attempts WHERE identity=%s", (identity,))
+        db.execute("DELETE FROM ops_sessions WHERE expires<=%s", (now,))
+        db.execute("INSERT INTO ops_sessions VALUES(%s,%s,%s)", (_digest(token),row[0],now+_SESSION))
         _record(db,row[0],"login.success")
         return token
 
@@ -250,20 +228,20 @@ def _login(path, org, name, password):
 def _session(path, token, database):
     if not token:
         return
-    with closing(sqlite3.connect(path)) as db:
-        result=db.execute("SELECT scope FROM ops_sessions WHERE digest=? AND expires>?",
+    with storage.connect(path) as db:
+        result=db.execute("SELECT scope FROM ops_sessions WHERE digest=%s AND expires>%s",
                           (_digest(token),int(time.time()))).fetchone()
         return _load(db,result[0],database,path) if result else None
 
 
 def _record(db, owner, event, detail=""):
-    db.execute("INSERT INTO ops_audit(owner,created,event,detail) VALUES(?,?,?,?)",
+    db.execute("INSERT INTO ops_audit(owner,created,event,detail) VALUES(%s,%s,%s,%s)",
                (owner,_now(),event,redact(str(detail))[:120]))
 
 
 def _audit(owner,event,detail=""):
     if getattr(owner,"accounts",None):
-        with closing(sqlite3.connect(owner.accounts)) as db, db:
+        with storage.connect(owner.accounts,owner=owner) as db:
             _record(db,owner,event,detail)
 
 
@@ -272,10 +250,10 @@ def _reserve(owner, kind, detail):
         return
     day = _now()[:10]
     limit = {"runs": owner.daily, "calls": owner.calls}[kind]
-    with closing(sqlite3.connect(owner.accounts, timeout=8)) as store, store:
+    with storage.connect(owner.accounts,owner=owner) as store:
         changed=store.execute("""INSERT INTO ops_counters
-            SELECT ?,?,?,1 WHERE ?>0
-            ON CONFLICT(owner,day,kind) DO UPDATE SET amount=amount+1 WHERE amount<?""",
+            SELECT %s,%s,%s,1 WHERE %s>0
+            ON CONFLICT(owner,day,kind) DO UPDATE SET amount=ops_counters.amount+1 WHERE ops_counters.amount<%s""",
             (owner,day,kind,limit,limit)).rowcount
         if changed:
             _record(store,owner,kind+".accepted",detail)
@@ -385,14 +363,25 @@ def _proxy_identity(handler,database,accounts):
         # Only after validation, translate the origin to the internal loopback host
         # checked again by both application transports.
         headers.replace_header("Origin","http://"+one("Host"))
-    with closing(sqlite3.connect(accounts)) as db:
-        row=db.execute("SELECT scope FROM ops_accounts WHERE org=? AND name=?",(org,user)).fetchone()
+    with storage.connect(accounts) as db:
+        row=db.execute("SELECT scope FROM ops_accounts WHERE org=%s AND name=%s",(org,user)).fetchone()
         if not row:
             raise ValueError()
         identity=_load(db,row[0],database,accounts)
         if not identity:
             raise ValueError()
         return identity
+
+
+def _accounts_ready(database,accounts):
+    """An empty or misconfigured account namespace can never enable anonymous access."""
+    if not accounts or str(database)==str(accounts):
+        return False
+    try:
+        with storage.connect(accounts) as db:
+            return db.execute("SELECT 1 FROM ops_accounts LIMIT 1").fetchone() is not None
+    except (psycopg.Error,OSError,ValueError):
+        return False
 
 
 def healthy(database):
@@ -402,15 +391,10 @@ def healthy(database):
             _proxy_settings()
             if not accounts:
                 return False
-        if accounts:
-            if not Path(accounts).is_file() or Path(database).resolve()==Path(accounts).resolve():
-                return False
-            with closing(sqlite3.connect(accounts,timeout=1)) as db:
-                db.execute("SELECT scope FROM ops_accounts LIMIT 1")
-        with closing(sqlite3.connect(database,timeout=1)) as db:
-            db.execute("SELECT name FROM sqlite_master LIMIT 1")
-        return True
-    except (sqlite3.Error,OSError,ValueError):
+        if accounts and not _accounts_ready(database,accounts):
+            return False
+        return storage.health(database)
+    except (psycopg.Error,OSError,ValueError):
         return False
 
 
@@ -427,7 +411,7 @@ def gate(handler,database):
         return True
     if _proxy_active():
         handler.fresh=False
-        if not accounts or not Path(accounts).is_file() or Path(database).resolve()==Path(accounts).resolve():
+        if not _accounts_ready(database,accounts):
             handler.send({"detail":"Check account and proxy settings."},status=503)
             return True
         try:
@@ -441,8 +425,8 @@ def gate(handler,database):
             return True
     if accounts and not _proxy_active():
         handler.fresh=False
-        if not Path(accounts).is_file() or Path(database).resolve()==Path(accounts).resolve():
-            handler.send({"detail":"Check the separate CALDER_ACCOUNTS database."},status=503)
+        if not _accounts_ready(database,accounts):
+            handler.send({"detail":"Check the separate CALDER_ACCOUNTS schema."},status=503)
             return True
         cookie="calder_login_"+str(handler.server.server_port)
         jar=SimpleCookie()
@@ -467,8 +451,8 @@ def gate(handler,database):
                     _redirect(handler,cookie,token,"/lab/")
             return True
         if path=="/lab/logout" and post:
-            with closing(sqlite3.connect(accounts)) as db,db:
-                db.execute("DELETE FROM ops_sessions WHERE digest=?",(_digest(token),))
+            with storage.connect(accounts) as db:
+                db.execute("DELETE FROM ops_sessions WHERE digest=%s",(_digest(token),))
             _redirect(handler,cookie,"","/lab/login")
             return True
         identity=_session(accounts,token,database)
@@ -618,15 +602,15 @@ def connector(owner, project, *, revision=None):
 def _report(owner,db):
     def read(store):
         rows=store.execute("""SELECT created,event,detail FROM ops_audit
-               WHERE owner=? ORDER BY id DESC LIMIT 25""",(owner,))
+               WHERE owner=%s ORDER BY id DESC LIMIT 25""",(owner,))
         log=[dict(created=x,event=y,detail=z) for x,y,z in rows]
         counts={}
         if owner.accounts:
             counts=dict(store.execute(
-                "SELECT kind,amount FROM ops_counters WHERE owner=? AND day=?",(owner,_now()[:10])))
+                "SELECT kind,amount FROM ops_counters WHERE owner=%s AND day=%s",(owner,_now()[:10])))
         return dict(events=log,runs=counts.get("runs",0),calls=counts.get("calls",0))
     if owner.accounts:
-        with closing(sqlite3.connect(owner.accounts)) as store:
+        with storage.connect(owner.accounts,owner=owner) as store:
             return read(store)
     return read(db)
 
@@ -638,48 +622,47 @@ def _history(db,owner,project,days,ack):
     if type(days) is not int or not 1<=days<=3650:
         raise ValueError("Set a retention period of 1–3650 days.")
     cutoff=(datetime.now(timezone.utc)-timedelta(days=days)).date().isoformat()
-    db.execute("BEGIN IMMEDIATE")
-    tables={x[0] for x in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    storage.lock(db,"retention",owner,project)
     selected={}
     operations=[]
     stamp=hashlib.sha256((owner+project+cutoff).encode())
+    # Fingerprint logical keys, including every charge on a multi-step run.
     specs=(
-        ("calder_runs","project","created",""),
-        ("runs","product","created",""),
-        ("calder_evaluations","project","created"," AND type='run'"),
-        ("calder_usage","project","created",""),
-        ("designer_runs","project","created",""),
-        ("designer_feedback","project","created",""),
-        ("calder_activity","project","created",""),
-        ("calder_team_runs","project","created"," AND status IN ('finished','failed','cancelled','limited')"),
-        ("ops_jobs","project","updated"," AND state IN ('completed','failed','cancelled')"),
+        ("calder_runs","project","created","id",""),
+        ("runs","product","created","id",""),
+        ("calder_evaluations","project","created","id"," AND type='run'"),
+        ("calder_usage","project","created","engine,run,ordinal",""),
+        ("designer_runs","project","created","id",""),
+        ("designer_feedback","project","created","run",""),
+        ("calder_activity","project","created","id",""),
+        ("calder_team_runs","project","created","id"," AND status IN ('finished','failed','cancelled','limited')"),
+        ("ops_jobs","project","updated","id"," AND state IN ('completed','failed','cancelled')"),
     )
-    for table,key,when,extra in specs:
-        if table not in tables:
-            continue
-        where=f"WHERE owner=? AND {key}=? AND {when}<?"+extra
+    for table,key,when,fields,extra in specs:
+        where=f"WHERE owner=%s AND {key}=%s AND {when}<%s"+extra
         params=(owner,project,cutoff)
-        rows=db.execute(f"SELECT rowid,{when} FROM {table} "+where+" ORDER BY rowid",params)
+        lock=" FOR UPDATE" if ack is not None else ""
+        rows=db.execute(f"SELECT {fields},{when} FROM {table} {where} ORDER BY {fields}"+lock,params)
         selected[table]=0
         for row in rows:
             stamp.update(repr((table,row)).encode())
             selected[table]+=1
-        operations.append((f"DELETE FROM {table} "+where,params))
-    expired=[]
-    if "calder_memory_journal" in tables:
-        expired=[row[0] for row in db.execute("""SELECT id FROM calder_memory_journal m
-            WHERE owner=? AND project=? AND kind='episodic' AND operation='remember' AND created<?
-            AND NOT EXISTS(SELECT 1 FROM calder_memory_journal n
-            WHERE n.owner=m.owner AND n.project=m.project AND n.kind=m.kind
-            AND n.item_key=m.item_key AND n.version>m.version) ORDER BY id""",(owner,project,cutoff))]
-        stamp.update(repr(expired).encode())
+        if selected[table]:
+            operations.append((f"DELETE FROM {table} "+where,params,selected[table]))
+    expired=[row[0] for row in db.execute("""SELECT id FROM calder_memory_journal m
+        WHERE owner=%s AND project=%s AND kind='episodic' AND operation='remember' AND created<%s
+        AND NOT EXISTS(SELECT 1 FROM calder_memory_journal n
+        WHERE n.owner=m.owner AND n.project=m.project AND n.kind=m.kind
+        AND n.item_key=m.item_key AND n.version>m.version) ORDER BY id""",(owner,project,cutoff))]
+    stamp.update(repr(expired).encode())
     selected["episodes to retire"]=len(expired)
     token=stamp.hexdigest()
     if ack is not None:
         if not isinstance(ack,str) or not hmac.compare_digest(ack,token):
             raise ValueError("The retention scope changed. Recheck the counts first.")
-        for sql,params in operations:
-            db.execute(sql,params)
+        for sql,params,expected in operations:
+            if db.execute(sql,params).rowcount!=expected:
+                raise ValueError("The retention scope changed. Recheck the counts first.")
         if expired:
             memory=Memory(db,owner,project)
             for key in expired:
@@ -701,8 +684,7 @@ def handle(owner,body):
     project=_identity(body.get("project"))
     if owner.docs is not None and not owner.docs.get(project):
         raise ValueError("Your account lacks access to this project.")
-    with closing(sqlite3.connect(owner.database,timeout=8)) as db,db:
-        worker.schema(db)
+    with storage.connect(owner.database, owner=owner) as db:
         if action=="status":
             return dict(user=dict(name=owner.name,org=owner.org,role=owner.role,secure=bool(owner.accounts),
                                   proxy=_proxy_active(),
@@ -765,9 +747,9 @@ def main():
                 raise ValueError("Passphrases did not match.")
         provision(args.accounts,args.org,args.name,args.role,password=password,docs=docs,
                   denied=args.deny,daily=args.daily,calls=args.calls)
-    except (ValueError,sqlite3.Error) as exc:
+    except (ValueError,psycopg.Error) as exc:
         parser.error(str(exc))
-    print("Access saved. Set CALDER_ACCOUNTS to this account database in the server and worker.")
+    print("Access saved. Set CALDER_ACCOUNTS to this account schema in the server and worker.")
 
 
 if __name__=="__main__":

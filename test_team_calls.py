@@ -2,11 +2,10 @@
 
 import json
 import os
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+from calder.testing import workspace
 from calder.lab import DEMO, Workbench, sample
 from calder.runtime import Team
 
@@ -102,9 +101,8 @@ class TeamCallTests(unittest.TestCase):
 
 class WorkbenchCallTests(unittest.TestCase):
     def setUp(self):
-        folder=self.enterContext(TemporaryDirectory())
         self.enterContext(patch.dict(os.environ,{"CALDER_MODEL":""}))
-        self.db=Path(folder)/"test.sqlite3"
+        self.db=self.enterContext(workspace())
         self.lab=Workbench(self.db)
 
     def call(self,action,**args):
