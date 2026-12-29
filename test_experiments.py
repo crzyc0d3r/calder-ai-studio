@@ -162,6 +162,34 @@ class ExperimentTests(unittest.TestCase):
             self.approve(second,1,reviewer="Pat")
         self.assertEqual(len(self.call("index")["suites"]),2)
 
+    def test_review_checks_stay_out_of_labels_and_preview_scores_are_provisional(self):
+        bad = dict(DIRECT, question="Who owns the depot?", reference="Marta owns the depot.")
+        saved = self.create(DIRECT, ABSENT, bad)
+        first, negative, wrong = saved["cases"]
+        self.assertNotIn(first["id"], saved["review_notes"])
+        self.assertIn(negative["id"], saved["review_notes"])
+        self.assertIn("absent", saved["review_notes"][wrong["id"]][0])
+        draft = self.call("run",suite=saved["id"],modes=["hybrid","lexical"])
+        self.assertTrue(draft["provisional"])
+        self.assertTrue(self.call("compare",before=method(draft,"lexical"),
+                                 after=method(draft,"hybrid"))["provisional"])
+        revised = self.approve(saved)
+        run = self.call("run",suite=revised["id"],modes=["lexical"])
+        self.assertFalse(run["provisional"])
+        self.assertEqual((run["scope"],run["questions"]),("reviewed",1))
+        self.assertEqual(run["methods"][0]["rows"][0]["case"],first["id"])
+        self.assertTrue(self.call("report",id=draft["id"])["provisional"])
+        # A client cannot suppress the source warnings or approve imported rows.
+        copied = self.revise(revised,copy=True,imported=True,author="Al",review_notes={})
+        self.assertEqual(copied["reviewed"],0)
+        self.assertEqual(copied["review_notes"],saved["review_notes"])
+
+    def test_reference_copied_verbatim_can_still_miss_the_requested_field(self):
+        saved = self.create(dict(DIRECT,question="When is payment due for NEO-440?"))
+        notes = saved["review_notes"][saved["cases"][0]["id"]]
+        self.assertIn("payment due"," ".join(notes))
+        self.assertEqual(saved["reviewed"],0)
+
     def test_edits_invalidate_only_the_affected_review(self):
         both = self.approve(self.approve(self.create(DIRECT,ABSENT)),1)
         self.assertEqual(both["reviewed"],2)

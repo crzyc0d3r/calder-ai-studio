@@ -1,33 +1,52 @@
 # BidForge
 
-Review Calder Coffee’s proposal to install espresso machines at twelve Meridian hotels. The service map covers ten sites. Two require a signed partner agreement.
+[Home](../README.md) · [Quick start](../README.md#quick-start) · [All guides](../README.md#guides)
 
-![BidForge coverage checks and approval flow](docs/architecture.svg)
+**App launcher** → BidForge
+
+**Can Calder promise four-hour service at twelve hotels?** The service map covers ten. Use the partner agreement to cover Hotels 11 and 12, then export a proposal with evidence for every promise. [View the proposal editor screenshot](../docs/screens/bidforge.png).
 
 ## Try the bid
 
-1. Open **Service coverage**. Check §4.2 against the service map. Export stays blocked while any response needs review.
-2. Choose **Add signed agreement**. This attaches the synthetic Northline agreement and replaces the coverage draft. Inspect both citations, then choose **Approve response**.
-3. Choose **Export** to save a plain-text proposal or a CSV compliance matrix. Changing an owner, revising a response or removing evidence reopens affected reviews. Already downloaded copies stay on disk.
-4. Use **Add RFP addendum** to try synthetic plain text or a simple text PDF up to 5 MB. For example, use “The supplier shall record attendance at every training session.” Select supporting evidence, write the response, save and review.
+1. Open **Proposal → Service coverage**. Read requirement 4.2 in the request for proposals (RFP). The two uncovered hotels prevent approval. Try **Export** to see what still needs review.
+2. Choose **Add signed agreement**. This replaces the coverage draft. If asked, choose **Replace response** to use the supplied Northline terms.
+3. Check that the revised answer cites both the service map and the partner agreement. Choose **Approve response**.
+4. Choose **Export**. Download the proposal as text or the compliance matrix as a CSV. The matrix pairs each requirement with Calder’s response.
+
+**Check your result.** On a fresh bid all five responses are reviewed and the export is available. Changing a response, owner or source reopens affected reviews. Previously downloaded files stay on disk.
+
+![BidForge checks service coverage before the reviewer can release the proposal](docs/architecture.svg)
+
+## Add a client requirement
+
+Choose **Add RFP addendum**. Try a single line of sample text such as “The supplier shall record attendance at every training session.” Select **Import clauses**, open the new requirement, choose evidence, write the response and save it. Check whether the evidence actually supports the promise before you approve it.
+
+Use plain text or a searchable PDF up to 5 MB. The importer finds up to twelve unique obligations containing “must”, “shall”, “mandatory” or “required” in one addendum. Put each obligation on its own line. Check PDF line breaks against the original. Scanned images and signatures need separate verification.
 
 ## Compare commercial decisions
 
-Open **Bid decision**. The proposal covers $14,400 in installation services. The base estimate includes 96 crew hours, freight for twelve sites, a $440 allowance for two partner locations and contingency. **Model overtime** previews a change in the browser. **Apply estimate** saves it and requires committee review. A lead can record a no-bid decision at any time. Authorizing release requires clearing all blockers and recording a rationale.
+Open **Bid decision**. The twelve installations bring in \$14,400. Costs include 96 crew hours, freight to twelve sites, a \$440 partner allowance and a contingency reserve. Try **Model overtime** to preview how extra costs affect profit. **Apply estimate** saves the change and requires committee review.
 
-The score gives up to 35 points for covered hotels and 25 for approved responses, both proportional and rounded down. Each full percentage point of gross margin adds one point up to 25. Each hour left after review and production adds one point up to 15. The threshold is 80. A margin below 12%, missing evidence, open reviews, unresolved terms or insufficient time block release regardless of the total. Each owner needs two hours per open response. Reviews run in parallel, then production takes four hours.
+The score measures readiness for this sample bid. It takes **80 points** to qualify. Open **How we score bids** to see the breakdown.
+
+| What counts | Points |
+| --- | --- |
+| Hotels covered | Up to 35, proportional to coverage, rounded down |
+| Responses approved | Up to 25, proportional to completed reviews, rounded down |
+| Gross margin | One per whole percentage point, up to 25 |
+| Time left after review and production | One per spare hour, up to 15 |
+
+Missing evidence, open reviews, conflicting terms, a margin below 12% or insufficient time can still block release. Owners work in parallel. Allow two hours per open response for the busiest owner, plus four hours for production. A lead can decline a bid at any time. To authorize release, resolve every blocker and record a reason.
 
 ## Reconcile client revisions
 
-1. In **Amendments**, register Bulletin 02. Its 90-minute session and June 10 cutoff conflict with the June 12 response window and the standard 60-minute training plan.
-2. Adopt the signed revision to retire the old plan, add six crew hours and reopen §4.3. Attach the workshop order and review its evidence. Alternatively, apply signed clarification C-12 to retain the original terms with fresh owner review.
-3. Advance the simulated Pacific clock by 48 hours and then 12 hours. Under the adopted bulletin the deadline has passed. Apply the signed 48-hour extension once, then check the revised score and remaining hours.
-4. Clear outstanding responses in the owner queue. Record a lead decision under **Bid decision**. Edits invalidate the export and any saved lead decision.
-
-The demo starts at 09:00 Pacific on June 8, 2026. Actions update a case clock independently of real time. Record names, committee roles and all signed source documents are synthetic. The score illustrates the sample team's policy and does not predict win probability.
+1. In **Amendments**, choose **Register bulletin**. Bulletin 02 moves the deadline from June 12 to June 10 and increases each workshop from 60 to 90 minutes.
+2. Choose **Adopt bulletin**, then **Book extended workshop**. The change adds six crew hours. Open section 4.3 to review the updated evidence and response. To keep the original terms instead, choose **Use signed clarification** at the earlier decision and review the response again.
+3. On the adopted path, advance the clock by **+48h** and **+12h**. Starting at 09:00 Pacific on June 8, 2026, that puts you four hours past the June 10 deadline. Choose **Apply 48h client extension** once and check the remaining hours.
+4. Clear any open responses in **Owner queue**. In **Bid decision**, choose **Authorize bid**, enter a rationale and select **Record decision**. Later edits can invalidate that decision and block a new export.
 
 ## Scope
 
-The parser selects up to twelve unique obligations containing “must”, “shall”, “mandatory” or “required” from one addendum. Use one obligation per line. Check imported clauses against the original, especially when PDF lines wrap. This workflow has no OCR or signature verification. The built-in coverage rule checks the twelve fixture sites. Reviewers decide whether written answers and selected citations truly support each claim. Assignments are local and send no notifications. Reset restores the sample bid.
+This demo uses a simulated clock, fictional owners, local approvals and sample documents. The score cannot predict a win. The coverage rule checks only the twelve sample sites. Assignments send no notifications. **Reset demo** restores the original bid.
 
-Run the product tests from this directory with `python -B -m unittest test_product`.
+For developers, run `python -B -m unittest bidforge.test_product` from the repository root.

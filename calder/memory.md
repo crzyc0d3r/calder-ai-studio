@@ -1,16 +1,45 @@
-# Calder AI memory
+# Project memory
 
-Use `Memory` to keep a project’s events, facts and procedures in the same PostgreSQL transaction as the business action that produced them. Supply the authenticated tenant ID and the project ID from trusted application state.
+[Home](../README.md) · [Quick start](../README.md#quick-start) · [All guides](../README.md#guides)
 
-| Kind | Example | Typical key |
+**In Studio** · RevenueGuard → More → Memory → Notes
+
+Use **Notes** to remember something for a later investigation. Use **Explorer** to see which notes were active at a particular time. When you need to prove a claim, cite the [original document](evidence.md). A note can help a search find that document, but the note itself cannot serve as evidence.
+
+## Save and find a note
+
+Try this with the sample **RevenueGuard** project. You need permission to edit memory. Use synthetic text because the journal keeps old versions.
+
+1. Open **Memory → Notes → New memory**. Choose **Semantic · reference note**.
+2. Enter *Check the countersigned amendment before waiving the Hotel 12 fee.* In **Source ID or reference**, enter `W12`, the sample waiver document ID. Choose **Save memory**.
+3. Search for `amendment` and select **Recall**. Look for your text, source and version **v1**. Search uses the note body. Searching only for the source ID can miss the note. Choose **Clear** to see recent notes.
+4. Select **Revise**, add *Verify the hotel number.*, then select **Save revision**. You should now see **v2** in place of v1.
+5. In **Explorer**, choose the earlier entry under **As of**. Search for `amendment` and choose **Explore**. The older text should appear. Return to **Now** to see the revision.
+
+To remove the exercise note from future searches, use **Retire** on that specific note in **Notes**. Retirement keeps the history and leaves the underlying waiver document unchanged.
+
+## Choose a memory type
+
+| Memory type | What to save | How the built-in agents use it |
 | --- | --- | --- |
-| `episodic` | A dispatcher booked a visit | Omit for an independent event |
-| `semantic` | The accepted installation rate | A contract and clause ID |
-| `procedural` | How to review a credit | A policy ID |
+| Episodic · prior event | An earlier investigation and its outcome | Completed investigations record the question and search method. In **Auto route**, asking a similar question with “again” can reuse a recalled method. |
+| Semantic · reference note | A reminder linked to a source ID, such as `W12` | A matching note can give an eligible document a small ranking boost. |
+| Procedural · search rule | A preference such as `For waiver questions use search=lexical` | A matching rule can choose a search method in **Auto route** when recall runs before search. |
+
+A rule has no effect if the relevant note is outside the current account or project. To understand why a document was chosen, check **Playground → Evidence → Recalled notes** and compare the [search methods](retrieval.md#choosing-a-mode).
+
+## Semantic memory in Studio
+
+The **Semantic** note type describes what you saved. **Semantic search** is a separate option in **Explorer** that finds notes with similar meanings. Ordinary **Recall** uses words and needs no model.
+
+- **Explore** shows matching notes and their connections. Read both sides of a possible conflict before relying on either note. Confidence reflects source information, freshness and possible conflicts.
+- **Semantic search** requires model permission and a configured [local embedding model](evidence.md#opt-in-to-local-inference). The first search converts the query and previously unseen notes into vectors, which are lists of numbers representing their content.
+- PostgreSQL compares the normalized vectors using pgvector. The cache separates notes by owner, project, immutable note ID and model ID. An earlier checkpoint compares only versions active at that time.
+- Explorer inspects up to 500 journal events and ranks up to 100 active entries. During migration, existing embedding arrays become native vectors. Journal sequence numbers preserve checkpoint order.
 
 ## Try it
 
-Complete the [quick start](../README.md#quick-start) first. Run this example in a Python shell from the project root. It uses a temporary PostgreSQL schema and leaves your normal workspace alone.
+**For Python developers.** This example creates a temporary PostgreSQL schema. It saves three types of notes, revises one by reusing its key, then retires its active version. Run it from the repository root after the quick start. Supply the authenticated owner and project from trusted application state in your own code.
 
 ```pycon
 >>> from calder import storage
@@ -35,6 +64,10 @@ False True
 
 ```
 
+### Choose a key
+
+A key groups revisions of one note. Omit it for an independent event, use a contract and clause ID for a fact, or use a policy ID for a recurring procedure. You can write a note in the same PostgreSQL transaction as the business action it records.
+
 ## Identity and transactions
 
 - Versioned migrations create the journal, indexes and database trigger when a schema first opens. `storage.connect` checks out a pooled connection and binds the owner. It commits a normal exit or rolls back on an exception. `Memory` leaves transaction boundaries to the caller. A transaction-level advisory lock serializes concurrent writes within a single owner and project so two edits cannot claim the same predecessor.
@@ -50,8 +83,6 @@ Each result includes sorted `matched` terms and three diagnostic values. Similar
 
 Lexical recall evaluates all active candidates and retains the requested result count. It uses no embeddings or remote model. Inputs use character counts, with 128 characters each for owner, project and key, 4,096 for text, and 512 each for source and query. Supply a limit from 1 to 100. Invalid arguments raise `ValueError`.
 
-## Semantic memory in Studio
-
-**Memory → Explorer** can also compare a query with active note versions. With model permission and `CALDER_EMBED_MODEL` configured, semantic search embeds the query and any previously unseen notes. Each note vector is keyed by owner, project, immutable note ID and model ID. PostgreSQL scores normalized embeddings using pgvector. Selecting an earlier checkpoint restricts comparisons to the note versions active at that time. The explorer inspects up to 500 journal events and ranks up to 100 active entries. During migration, existing embedding arrays become native vectors. Existing journal sequence numbers preserve the checkpoint order.
+## Check the implementation
 
 Run `python -B -m unittest test_memory test_pg_vectors test_designer.DesignerMemoryTests` to exercise revision races, historical results, row visibility and semantic ranking in disposable schemas. Run `python -B -m doctest calder/memory.md` for the example.

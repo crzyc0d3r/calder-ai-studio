@@ -466,6 +466,9 @@ def gate(handler,database):
     elif not accounts:
         handler.user=Owner(handler.user,database)
     _current.set(handler.user)
+    if "/api/" in path and path != "/lab/api/operations":
+        from . import lmstudio
+        lmstudio.attach(handler.user)
     if path!="/lab/api/operations":
         return False
     if not post or handler.headers.get_content_type()!="application/json":
@@ -684,6 +687,9 @@ def handle(owner,body):
     project=_identity(body.get("project"))
     if owner.docs is not None and not owner.docs.get(project):
         raise ValueError("Your account lacks access to this project.")
+    if action in ("lmstudio_test", "lmstudio_save", "lmstudio_reset"):
+        from . import lmstudio
+        return lmstudio.configure(owner,body)
     with storage.connect(owner.database, owner=owner) as db:
         if action=="status":
             return dict(user=dict(name=owner.name,org=owner.org,role=owner.role,secure=bool(owner.accounts),

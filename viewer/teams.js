@@ -525,21 +525,21 @@ globalThis.CalderTeams=(()=>{
         for(const n of flow.nodes)for(const k of ['yes','no'])if(n[k]===picked)n[k]=next
         picked=flow.nodes[0]?.id;drawFlow()
       }else if(action==='start'){
-        const usesRemote=index.profiles.some(p=>!p.local)
-        let allow_remote=false
-        if(usesRemote){
-          const seen=new Set()
-          function remote(spec){
-            if(!spec||seen.has(spec))return false
-            seen.add(spec)
-            if(spec.model)return index.profiles.some(p=>!p.local&&p.id===spec.model)
-            return spec.nodes?.some(n=>remote(specOf(n.ref))||n.choices?.some(id=>remote(specOf(id))))
-          }
-          if(remote(flow)){
-            allow_remote=confirm('This workflow can send your question and source excerpts to remote model providers. Allow for this run?')
-            if(!allow_remote)return
+        const seen=new Set(),assigned=new Set()
+        function collect(spec){
+          if(!spec||seen.has(spec))return
+          seen.add(spec)
+          if(spec.model)assigned.add(spec.model)
+          for(const n of spec.nodes||[]){
+            if(n.ref)collect(specOf(n.ref))
+            for(const id of n.choices||[])collect(specOf(id))
           }
         }
+        collect(flow)
+        const remote=index.profiles.filter(p=>!p.local&&assigned.has(p.id))
+        if(remote.some(CalderModels.needsConfirmation)&&
+          !confirm('This workflow can send your question and source excerpts to remote model providers. Allow for this run?'))return
+        const allow_remote=remote.length>0
         const {id}=await call('start',{spec:flow,source,question,allow_remote,connector_revision:catalog.connector_revision,mcp_revision:index.mcp_revision,profile_revision:index.profile_revision})
         if(!valid())return
         await watch(id)

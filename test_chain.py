@@ -1,14 +1,90 @@
 """Contract tests for the custom execution engine. All tools run in memory."""
 import json
+import os
 import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import patch
 
 from chain import Parallel, Parser, Route, Template, Tool
+from calder.experiments import run_experiment
+from calder.suites import checked_cases
+from research import DEFAULTS, investigate
 
 
 def identity(value):
     return value
+
+
+class ChainEvidenceTests(unittest.TestCase):
+    def setUp(self):
+        self.docs = [
+            dict(id="FREIGHT", title="Harbor freight", text="Harbor freight leaves on Monday."),
+            dict(id="STOCK", title="Depot inventory", text="The depot inventory includes nine crates."),
+            dict(id="ACCESS", title="Depot", text="The depot is in Aster Square."),
+        ]
+        self.snapshot = dict(version=1, facts="", docs=self.docs, checks=[])
+        self.question = "When does harbor freight leave, and what does the depot inventory include?"
+
+    def test_builder_default_and_explicit_restriction_survive_evaluation(self):
+        case = dict(question=self.question, expected=["FREIGHT", "STOCK"])
+        cases = checked_cases([case], self.docs)
+        request = dict(modes=["lexical"], chain=True, chain_config=DEFAULTS)
+        full = run_experiment(self.snapshot, cases, request)["methods"][-1]
+        self.assertEqual(full["config"]["passages"], 3)
+        row, = full["rows"]
+        self.assertEqual(row["stage"], "Passed")
+        self.assertTrue(set(case["expected"]) <= set(row["citations"]))
+        request["chain_config"] = dict(DEFAULTS, passages=1)
+        limited = run_experiment(self.snapshot, cases, request)["methods"][-1]
+        self.assertEqual(limited["config"]["passages"], 1)
+        row, = limited["rows"]
+        self.assertEqual(row["actual"][:2], ["FREIGHT", "STOCK"])
+        self.assertEqual(row["status"], "abstained")
+        self.assertEqual(row["citations"], [])
+
+    @patch.dict(os.environ, CALDER_MODEL="test", CALDER_PROVIDERS_JSON="[]")
+    @patch("calder.providers.chat")
+    def test_writer_can_use_two_passages_and_cannot_ignore_a_clause(self, chat):
+        claims = [dict(text=d["text"], citations=[i]) for i, d in enumerate(self.docs[:2], 1)]
+        for length, expected in ((2, "answered"), (1, "abstained")):
+            chat.return_value = dict(content=json.dumps(dict(claims=claims[:length])))
+            run = investigate("atlas", self.question, self.snapshot, dict(DEFAULTS, model=True))
+            prompt = chat.call_args.args[1][-1]["content"]
+            for i, doc in enumerate(self.docs[:2], 1):
+                self.assertIn(f"[{i}] {doc['title']}\n{doc['text']}", prompt)
+            self.assertEqual(run["status"], expected)
+            self.assertEqual(run["evidence"]["cited"], ["FREIGHT", "STOCK"] if length == 2 else [])
+
+    def test_skip_oversized_passage_and_preserve_citation_number(self):
+        first = dict(id="BIG", title="Harbor freight", text="Harbor freight " * 24 + "leaves soon.")
+        case = dict(self.snapshot, docs=[first, self.docs[0]])
+        run = investigate("atlas", "Harbor freight", case, dict(passages=1, evidence=dict(budget=256)))
+        self.assertEqual(run["evidence"]["retrieved"], ["BIG", "FREIGHT"])
+        self.assertEqual(run["evidence"]["offered"], ["FREIGHT"])
+        self.assertEqual(run["sources"][0]["id"], "FREIGHT")
+        self.assertEqual(run["citations"], [1])
+
+    def test_lexical_expansion_keeps_inflections_and_preserves_exact_mode(self):
+        case = dict(self.snapshot, docs=[dict(id="D", title="Register", text="Installations are signed.")])
+        self.assertEqual(investigate("atlas", "installation", case)["evidence"]["cited"], ["D"])
+        literal = investigate("atlas", "installation", case, dict(expand=False))
+        self.assertFalse(literal["evidence"]["retrieved"])
+
+    @patch.dict(os.environ, CALDER_MODEL="test", CALDER_PROVIDERS_JSON="[]")
+    @patch("calder.providers.chat")
+    def test_supported_but_unresponsive_claim_does_not_inherit_an_answer_from_the_record(self, chat):
+        first = "WO-445 covers a service upgrade."
+        source = dict(id="WO-445", title="WO-445", text=first + " Payment is due on Monday.")
+        case = dict(self.snapshot, docs=[source], facts="Payment is due on Monday.")
+        query = "When is payment due for WO-445?"
+        draft = investigate("atlas", query, case)
+        self.assertIn("Payment is due on Monday. [1]", draft["answer"])
+        chat.return_value = dict(content=json.dumps(dict(claims=[dict(text=first, citations=[1])])))
+        run = investigate("atlas", query, case, dict(model=True, evidence=dict(advanced=True)))
+        self.assertFalse(run["audit"]["passed"])
+        self.assertEqual(run["status"], "abstained")
+        self.assertEqual(run["evidence"]["cited"], [])
 
 
 class ChainTests(unittest.TestCase):

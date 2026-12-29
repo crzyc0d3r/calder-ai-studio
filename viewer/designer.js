@@ -11,7 +11,7 @@ globalThis.CalderDesigner=(()=>{
     ${[['advanced','Split questions and compress matching passages'],['neural','Neural embeddings'],['cross_encoder',caps.cross_encoder==='nomic-pairs'?'Nomic joint pair scoring':'Cross-encoder reranking'],['hyde','HyDE query expansion']].map(([k,label])=>`<label style="display:flex;align-items:center;gap:8px;font-size:14px;margin:7px 0">
     <input style="width:auto" type="checkbox" data-ev="${k}" ${value[k]?'checked':''} ${k!=='advanced'&&!caps[k]?'disabled':''}>${label}${k!=='advanced'&&!caps[k]?' · unavailable':''}</label>`).join('')}
     <label>Evidence budget in characters <input type="number" min="256" max="8000" data-ev="budget" value="${Number(value.budget)||6400}"></label>
-    <p style="font-size:13px;margin-top:8px">Neural tools enable advanced retrieval and use local models. HyDE generates a search hint only.</p></fieldset>`
+    <p style="font-size:13px;margin-top:8px">Neural tools use the configured model server for advanced retrieval. HyDE generates a search hint only.</p></fieldset>`
   function readControls(root){
     const val={}
     for(const el of root.querySelectorAll('[data-ev]'))val[el.dataset.ev]=el.type==='checkbox'?el.checked&&!el.disabled:el.valueAsNumber
@@ -188,7 +188,7 @@ globalThis.CalderDesigner=(()=>{
        <div id="dxSearch">${evidenceControls(spec.evidence,catalog.evidence)}</div>
        <div class="dxFields">${[['limit','Top results'],['minimum','Score floor'],['hops','Graph hops']].map(([k,v])=>`<label>${v}<input type="number" data-setting="${k}" value="${spec[k]}"></label>`).join('')}</div>
        <h3>Run budget</h3><div class="dxFields">${sliders}</div>
-       <small>The scheduler checks elapsed time between actions. Chat calls reserve estimated input and maximum output tokens. Embedding requests use the local server.</small>
+       <small>The scheduler checks elapsed time between actions. Chat calls reserve estimated input and maximum output tokens. Embedding requests use the configured LM Studio server.</small>
        </article></div>`
       for(const select of $$('[data-assignment]')){
         const id=spec.models[select.dataset.assignment]

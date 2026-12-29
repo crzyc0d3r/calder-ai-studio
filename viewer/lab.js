@@ -362,7 +362,7 @@ function show(view,options={}){
   }
   if(view==='models'){
     $('subtitle').textContent=catalog.projects[project].name+' · Assign models and review recorded usage'
-    models.render(()=>request({action:'usage'}))
+    models.render(()=>request({action:'usage'}),catalog.lmstudio,body=>CalderDesigner.api('operations',{project:key,...body}))
   }
   if(view==='overview')overview()
   if(surface){

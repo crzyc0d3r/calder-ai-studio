@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from copy import deepcopy
 from time import perf_counter_ns
 
-from . import evidence
+from . import evidence, providers
 from .evaluation import audit, tokens
 from .knowledge import KnowledgeGraph
 from .local import complete, assignments, ROLES as MODEL_ROLES
@@ -76,7 +76,10 @@ def excerpts(question,sources):
             related=[s for s in sentences if q & tokens(s)]
             sentence=" ".join(related or sentences[:1])
         else:
-            sentence=max(sentences,key=lambda s:len(q & tokens(s)))
+            # A sentence repeating the order ID may omit the requested value.
+            # The surrounding passage is still verified by the citation audit.
+            sentence=max(sentences,key=lambda s:(-len(evidence.missing(question,[dict(item,text=s)])),
+                                                 len(q & tokens(s))))
         answer.append(strip_refs(sentence)+f" [{rank}]")
     return "\n".join(answer)
 
@@ -146,10 +149,12 @@ class _Calls:
         self.emit(dict(type="call_start",**info))
         try:
             yield row
-        except ValueError:
+        except ValueError as exc:
             # Raw provider and tool exceptions can contain credentials or request bodies.
             message=("The model request failed or returned an invalid response." if kind=="model"
                      else f"{name} rejected the request.")
+            if isinstance(exc, providers.CompletionLimit):
+                message=str(exc)
             row.update(status="error",error=message)
             raise
         finally:
@@ -441,7 +446,7 @@ class Team:
                                sources=[dict(id=d["id"],text=d["text"]) for d in s["sources"]])) as call:
                 out=s["audit"]=audit(s["answer"],s["sources"])
                 refs={i for claim in out["claims"] for i in claim["refs"]}
-                gaps=evidence.uncovered(s["question"],s["sources"],refs)
+                gaps=evidence.answer_gaps(s["question"],s["answer"],s["sources"],refs)
                 if gaps:
                     out.update(passed=False,uncovered=gaps)
                 call["outputs"]=out
@@ -460,10 +465,11 @@ class Team:
                 out["passed"]=out["passed"] and review["supported"]
             if out["passed"]:
                 s["status"]="answered"
-                summary="All lines passed citation, overlap and number checks."
+                summary="The response passed the question and citation checks."
             else:
                 next_key="stop" if any(e["key"]=="repair" for e in s["events"]) else "repair"
-                summary="The review flagged potentially unsupported statements."
+                summary=("Missing from the answer: "+", ".join(gaps) if gaps else
+                         "The review flagged potentially unsupported statements.")
         elif key=="repair":
             s["answer"]=self._extract(s,calls)
             out=dict(answer=s["answer"])

@@ -1,8 +1,27 @@
-# Knowledge graph retrieval
+# Knowledge graph
 
-Use a graph when the document naming the customer and the document naming their equipment are different records. The index builds entity links from the documents you supply. Studio passes the links and ranking weights to a PostgreSQL recursive query. Follow the [quick start](../README.md#quick-start) to run the database and install the Python dependencies.
+[Home](../README.md) · [Quick start](../README.md#quick-start) · [All guides](../README.md#guides)
+
+**In Studio** · RevenueGuard → More → Knowledge → Knowledge graph
+
+A knowledge graph is a map of records and the people, places or things they mention. Each point is a **node**. A line between two points is an **edge**. Use the map when a customer appears in one record and their equipment appears in another.
+
+## Find the Hotel 12 waiver
+
+1. Select **RevenueGuard → Knowledge → Knowledge graph**. In **Find a node**, type `Waiver` and choose **Waiver W-12**.
+2. Select **Isolate neighbors**. Look for **Hotel 12** among the connections. Follow a connection to inspect the other end, then use **Show all** to restore the map.
+3. Under **Indexed sources**, open **Waiver W-12**. The text says the waiver requires a countersigned amendment on file. The connection tells you where to look. It cannot tell you whether someone has actually signed the amendment.
+4. To try a different view, switch from **Force** to **Layered**, **Radial** or **Circle**. These controls change the layout and leave the records unchanged. See the [graph viewer guide](../docs/viewer.md) for navigation and export.
+
+If the map is sparse, search for a document title and read its text under **Indexed sources**. Common terms can be omitted to keep the map readable. The [vector library](library.md) searches stored passages separately.
+
+## When to use GraphRAG
+
+Select **Project agents** and **GraphRAG** in **Playground**. Run a question, then inspect the retrieved passages under **Evidence**. GraphRAG expands a search by following links from matching records. Each jump to another record is a **hop**. A longer path can uncover supporting information or introduce unrelated records. Check [what reached the writer](evidence.md#inspect-the-source-trail).
 
 ## Follow a two-step connection
+
+**For Python developers.** Run this example after the quick start. It uses a temporary PostgreSQL schema. Search for the supplier *Lark Systems* and follow the records to sensor *HZ-430*.
 
 ```pycon
 >>> from calder import storage
@@ -30,6 +49,8 @@ The first step links A to B through Blue Cedar. The second links B to C through 
 
 ## Supply a domain vocabulary
 
+Continue in the same Python session. Add alternate names for one company so searches for its code and its full name can reach the same records.
+
 ```python
 g = KnowledgeGraph(
     docs,
@@ -41,7 +62,7 @@ print(g.stats())
 network = g.network()
 ```
 
-Alias keys are canonical labels. Each spelling can resolve to one label. Matching is case insensitive. The recognizer also reads parenthesized acronyms when the initials match and the expansion is unambiguous in the corpus. Explicit vocabulary takes precedence. Other candidates include capitalized names, model numbers, identifier references, domain names, monetary amounts and recurring terms. Basic English plural variants share a lexical term.
+An alias key is the name to display for all of its spellings. Each spelling can resolve to one label. Matching is case insensitive. The recognizer also reads parenthesized acronyms when the initials match and the expansion is unambiguous in the corpus. Explicit vocabulary takes precedence. Other candidates include capitalized names, model numbers, identifier references, domain names, monetary amounts and recurring terms. Basic English plural variants share a lexical term.
 
 ## Inspect evidence
 
@@ -75,5 +96,7 @@ Build separate snapshots for each authorized set of records. The index trusts th
 Use unique nonempty string IDs, nonblank titles and string text. A snapshot accepts up to 500 records and two million combined title and text characters. Queries allow 4,000 characters, zero to six hops and one to 100 results. Use zero hops to inspect lexical or seed-only results.
 
 The viewer budget is 1,000 nodes and 4,000 edges. The graph prioritizes explicit and shared entities, keeping up to eight concepts per document, two ordinary repeated topics, five cross-document links per record and 650 predicate links overall. Broad boilerplate connections are suppressed. A document can still match lexical search when its entity was omitted. Change the vocabulary or split a large library into focused collections to improve recall.
+
+## Check the implementation
 
 Run `python -B -m doctest calder/knowledge.md` and `python -B -m unittest test_knowledge test_pg_vectors` from the project root. The tests compare SQL and in-process paths, inspect proof offsets and check that a removed bridge cannot connect two records.

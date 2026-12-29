@@ -39,8 +39,12 @@ def _indices(count,minimum=0):
                 minItems=minimum,maxItems=count)
 
 
-ABSTAIN=(' If any requested fact is missing, return {"claims":null}. '
-         'A related statement alone does not answer the question. Do not guess.')
+CLAIM_GUIDANCE=(
+    'Match meaning, not exact phrasing. If asked about a rule, its effect, or its scope, '
+    'return the applicable policy sentences including any conditions, even if the records '
+    'do not show whether the conditions have been met. For actual transactions, dates or '
+    'amounts, require explicit evidence. If the answer to any part cannot be supported, '
+    'set claims to null. Output no other fields.')
 
 
 def claims_format(count):
@@ -122,15 +126,18 @@ def _selection(calls,allowed,history):
 
 
 _INSTRUCTIONS={
-    "schedule":("Choose exactly one available function for the next step. Call it now. "
-                "The question and settings are fixed. Use empty arguments {}. Do not answer directly."),
+    "schedule":("You are choosing the next single step in a sequential workflow. All remaining tasks "
+                "will run in later turns. Call exactly ONE function with empty arguments {} and stop "
+                "immediately. Never group calls or request a second tool. Wait for the first result "
+                "before choosing the next step. Do not answer the question."),
     "write":("Address every part of the question with a separate short claim, up to eight. "
              "Quote the complete relevant sentence, preserving all conditions, amounts and exceptions. "
              "Cite the exact requested record. Use only numbered evidence as support. "
-             "Return JSON claims with text and citations. Put reference numbers only in citations."+ABSTAIN),
-    "review":("Check each claim against its cited passages. Return JSON supported=true only if every "
-              "claim is supported, and unsupported containing the 1-based indices of unsupported claims. "
-              "Return an empty list if all are supported."),
+             "Return JSON claims with text and citations. Put reference numbers only in citations. "+CLAIM_GUIDANCE),
+    "review":('Check the answer against the question and the cited passages. Reject unsupported '
+              'claims or an answer missing a requested fact with supported=false and the 1-based '
+              'indices of rejected claims in unsupported. If the answer is complete and supported '
+              'return exactly {"supported":true,"unsupported":[]}. Never list passing claims.'),
 }
 
 
@@ -144,12 +151,12 @@ def complete(task,payload,*,profile,history=(),trace=None,on_event=None):
         messages.extend(history)
     messages.append(dict(role="user",content=json.dumps(payload,ensure_ascii=False)))
     if task=="schedule":
-        options=dict(tools=_tools(payload["allowed"]),max_tokens=192)
+        options=dict(tools=_tools(payload["allowed"]),max_tokens=providers.completion_limit(profile,192))
     elif task=="write":
         options=dict(response_format=claims_format(len(payload["evidence"])))
     else:
         schema=_object(supported=dict(type="boolean"),unsupported=_indices(len(payload["claims"])))
-        options=dict(response_format=_format("claim_review",schema),max_tokens=192)
+        options=dict(response_format=_format("claim_review",schema),max_tokens=providers.completion_limit(profile,192))
     reply=providers.chat(profile,messages,trace=trace,on_event=on_event,**options)
     if task=="schedule":
         return _selection(reply.get("tool_calls"),payload["allowed"],history)

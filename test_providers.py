@@ -7,7 +7,7 @@ from threading import Event, Thread
 import unittest
 from unittest.mock import patch
 
-from calder.providers import catalog, chat
+from calder.providers import CompletionLimit, catalog, chat, completion_limit
 
 
 MESSAGES = [{"role": "user", "content": "How many are ready?"}]
@@ -138,7 +138,7 @@ class ProviderTests(unittest.TestCase):
         result = chat("lmstudio", MESSAGES, tools=tools, trace=trace, on_event=events.append)
         request = trace["inputs"]["request"]
         self.assertEqual(request["tools"], tools)
-        self.assertEqual(request["reasoning_effort"], "none")
+        self.assertNotIn("reasoning_effort", request)
         self.assertEqual(trace["outputs"]["finish_reason"], "tool_calls")
         self.assertEqual(result["content"], "")
         self.assertEqual(result["cost_usd"], 0)
@@ -195,6 +195,49 @@ class ProviderTests(unittest.TestCase):
             self.assertNotIn("secret-example-key", json.dumps([trace,events,str(err.exception)]))
             self.assertNotIn("private", json.dumps(events))
             self.assertTrue(client.return_value.close.called)
+
+    @patch("calder.lmstudio.reasoning_enabled", return_value=True)
+    @patch("calder.providers.HTTPConnection")
+    def test_reasoning_headroom_preserves_explicit_and_workflow_limits(self, client, _):
+        from calder import supervisor
+        data = stream(chunk(reasoning_content="private"),chunk(content="Ready."),
+                      {"choices":[{"delta":{},"finish_reason":"stop"}]})
+        client.return_value.getresponse.side_effect = [Answer(data), Answer(data)]
+        self.assertEqual(completion_limit("ollama",192),192)
+        self.assertEqual(completion_limit("lmstudio",192),2240)
+        trace = {}
+        self.assertEqual(chat("lmstudio",MESSAGES,trace=trace)["content"],"Ready.")
+        self.assertEqual(trace["inputs"]["request"]["max_tokens"],2688)
+        self.assertNotIn("private",json.dumps(trace))
+        self.assertNotIn("reasoning_effort",trace["inputs"]["request"])
+        chat("lmstudio",MESSAGES,max_tokens=42,trace=trace)
+        self.assertEqual(trace["inputs"]["request"]["max_tokens"],42)
+        limits = dict(calls=2,seconds=60,tokens=1500,dollars=1)
+        token = supervisor.current_budget.set(supervisor.Budget(limits))
+        try:
+            with self.assertRaisesRegex(supervisor.Stop, "token budget"):
+                chat("lmstudio",MESSAGES)
+        finally:
+            supervisor.current_budget.reset(token)
+        self.assertEqual(client.return_value.request.call_count,2)
+
+    @patch("calder.providers.HTTPConnection")
+    def test_length_stop_rejects_reasoning_only_and_partial_structured_results(self, client):
+        tool = dict(index=0,id="c",type="function",function=dict(name="search",arguments="{}"))
+        for delta in [dict(reasoning_content="private"),dict(content="<think>private"),
+                      dict(content='{"claims":'),dict(tool_calls=[tool])]:
+            with self.subTest(delta=delta):
+                data = stream(chunk(**delta),{"choices":[{"delta":{},"finish_reason":"length"}]},
+                              {"choices":[],"usage":{"completion_tokens":192}})
+                client.return_value.getresponse.return_value = Answer(data)
+                trace,events = {},[]
+                with self.assertRaisesRegex(CompletionLimit,"token limit"):
+                    chat("lmstudio",MESSAGES,trace=trace,on_event=events.append)
+                self.assertEqual(trace["outputs"]["finish_reason"],"length")
+                self.assertEqual(trace["outputs"]["usage"]["completion_tokens"],192)
+                self.assertNotIn("content",trace["outputs"])
+                self.assertNotIn("tool_calls",trace["outputs"])
+                self.assertNotIn("private",json.dumps([events,trace]))
 
 
 if __name__ == "__main__":

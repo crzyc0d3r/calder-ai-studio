@@ -31,6 +31,73 @@ def both(question, case=SNAPSHOT, **settings):
 
 
 class SharedEvidenceTests(unittest.TestCase):
+    def test_related_records_do_not_answer_missing_attributes(self):
+        rows = [dict(id="INV-64", title="Billing", text="INV-64 was issued on Monday for $212.00."),
+                dict(id="M", title="Billing terms", text="Receipts are recorded in the ledger.")]
+        snapshot = dict(SNAPSHOT, docs=rows, facts="The accounting office handles all inquiries.")
+        for q in ("When is payment due for INV-64?", "What interest rate applies to this invoice?",
+                  "How long is the warranty?", "What is the deadline for disputing an invoice?",
+                  "What phone number should I call about billing?", "Which early payment discount applies?",
+                  "How long must we retain the ledger?", "What cancellation fee applies?"):
+            with self.subTest(question=q):
+                for result in both(q,snapshot):
+                    self.assertEqual(result["status"],"abstained")
+                    self.assertFalse(result["evidence"]["cited"])
+                    self.assertTrue(result["evidence"]["trace"]["missing"])
+
+    def test_valid_requested_fields_and_exceptions_still_reach_the_writer(self):
+        for q,statement in (
+                ("When is payment due?", "Payment is due within 30 days of acceptance."),
+                ("What interest rate applies?", "Overdue payments incur 2% interest."),
+                ("What is the deadline for disputing an invoice?", "Disputes must arrive within ten days."),
+                ("How long is the warranty?", "The warranty lasts two years."),
+                ("What phone number should I call?", "Call 415-555-0164 for assistance."),
+                ("How long must we keep receipts?", "Receipts are kept for seven years."),
+                ("Which early payment discount applies?", "No early payment discount applies.")):
+            with self.subTest(question=q):
+                source = dict(id="policy",title="Terms",text=statement)
+                self.assertEqual(evidence.missing(q,[source]),[])
+                self.assertEqual(evidence.answer_gaps(q,statement+" [1]",[source],{1}),[])
+
+    def test_verbatim_but_incomplete_repair_is_withheld(self):
+        unrelated = "Invoice INV-64 records a payment of $212.00."
+        policy = unrelated+" Payment is due within 14 days."
+        question = "When is payment due for INV-64?"
+        sources = [dict(id="INV-64",title="Billing",text=policy)]
+        self.assertTrue(audit(unrelated+" [1]",sources)["passed"])
+        self.assertIn("payment due",evidence.answer_gaps(question,unrelated+" [1]",sources,{1}))
+        with patch("calder.runtime.excerpts",return_value=unrelated+" [1]"):
+            state = Team(sources,inference=lambda *_: unrelated+" [1]").run(
+                question,dict(order=["search"],model=True))
+        self.assertEqual(state["status"],"abstained")
+        self.assertFalse(state["evidence"]["cited"])
+        self.assertEqual([step["key"] for step in state["events"]][-4:],["audit","repair","audit","stop"])
+        self.assertIn("payment due",state["audit"]["uncovered"])
+
+    def test_concise_value_must_match_the_requested_field(self):
+        doc = dict(id="P", text="Payment is due in 30 days. Delivery takes 15 days.")
+        self.assertFalse(evidence.answer_gaps("When is payment due?", "30 days [1]", [doc], {1}))
+        for value in ("15 days","0 days"):
+            self.assertTrue(evidence.answer_gaps("When is payment due?", value+" [1]", [doc], {1}))
+        order = dict(id="SO-567",text="The price for SO-567 varies.")
+        self.assertTrue(evidence.answer_gaps("What does SO-567 cost?", order["text"]+" [1]", [order], {1}))
+
+    def test_frequency_is_distinct_from_an_amount_or_condition(self):
+        question = "How many times may we authorize a charge?"
+        for text, valid in (("Authorize a charge only once.", True), ("Authorize a charge two times.", True),
+                            ("Authorize a $30 charge once delivery is confirmed.", False)):
+            gaps = evidence.answer_gaps(question, text+" [1]", [dict(id="A", text=text)], {1})
+            self.assertEqual(not gaps, valid, text)
+
+    def test_citations_do_not_substitute_for_an_answer(self):
+        source = dict(id="M",title="Warehouse",text="The truck leaves on Tuesday. The dock has a green door.")
+        self.assertTrue(evidence.answer_gaps("When does the truck leave?","The dock has a green door. [1]",[source],{1}))
+        self.assertFalse(evidence.answer_gaps("When does the truck leave?","Tuesday [1]",[source],{1}))
+        self.assertTrue(evidence.answer_gaps("When does the truck leave?","The truck is green. [1]",[source],{1}))
+        self.assertTrue(evidence.missing("When is payment due?",[dict(text="Payment was received on Monday.")]))
+        self.assertTrue(evidence.answer_gaps("How many boxes are on truck TR-102?",
+            "Truck TR-102 carries boxes. [1]",[dict(id="TR-102",text="Truck TR-102 carries boxes.")],{1}))
+
     def test_requested_value_type_must_be_present_in_the_passage(self):
         for question,value in [
                 ("What is the turnaround time for a repair?", "Repairs take four business days."),

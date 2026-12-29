@@ -14,7 +14,7 @@ from struct import pack, unpack
 from psycopg import sql
 from psycopg.rows import dict_row
 
-from . import evidence, learning, operations, storage
+from . import evidence, learning, lmstudio, operations, storage
 from .evaluation import tokens
 
 OFFLINE = "signed-subword-384-v1"
@@ -178,6 +178,7 @@ class Index:
             WHERE r.scope=%s ORDER BY r.generation DESC LIMIT 5""",(self.policy,))
         return dict(docs=heads,default_mode=default_mode(),chunks=sum(h["chunks"] for h in heads),training=summary,
                     recent=recent,editable=operations.allow(self.owner,"edit"),
+                    network_embeddings=lmstudio.current().network_embeddings,
                     neural=evidence.capabilities()["neural"] if operations.allow(self.owner,"model") else "")
 
     def history(self,key):
@@ -298,7 +299,7 @@ class Index:
     def _prepare_neural(self, heads, engine):
         """Fill missing vectors without minting new versions of unchanged text."""
         if not engine or engine==OFFLINE:
-            raise ValueError("A local embedding model is required.")
+            raise ValueError("Configure an embedding model in Settings → Models.")
         missing = [h for h in heads if h["model"]!=engine]
         if not missing:
             return 0,0

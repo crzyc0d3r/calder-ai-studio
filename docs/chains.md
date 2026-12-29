@@ -1,10 +1,49 @@
-# Custom chain engine and trace viewer
+# Build and test a chain
 
-Use Python 3.11 or later. The runtime lives in `chain.py` and uses only the standard library. A chain accepts a JSON value. Its result includes a list of executed steps, their dependencies and the time spent in each one.
+[Home](../README.md) · [Quick start](../README.md#quick-start) · [All guides](../README.md#guides)
+
+**In Studio** · RevenueGuard → Builder → Chains
+
+A **chain** is a recipe for answering one question. You decide which records to search, how to narrow the results and how to write the answer. Calder records each step so you can see why the answer changed. Use a [team workflow](../calder/teams.md) when you want several named specialists to hand work to each other.
+
+## Get an answer from two records
+
+1. Choose **Builder → Chains** for RevenueGuard. Set **Chain writer** to the offline option so you can inspect the original text without making a model call.
+2. Under **Retrieve evidence**, keep **Max sources** at 3. Under **Compose the answer**, set **Max passages for the writer** to 3. Start without filters or a trial note.
+3. Select **Open in Playground**. Enter the question below and choose **Run chain**.
+
+> When is the installation fee at Hotel 12 waived, and how much is proposed for Hotel 12 in Oakland?
+
+On the original hotel records, look for the countersigned amendment requirement in `W12` and the \$1,200.00 proposal in `WO-812`. The first explains a rule. The second shows what the current order proposes. Read the citations to check both parts.
+
+**Why are there two limits?** Search can retrieve up to six sources. The writer can see up to three numbered passages. Filters and the space available for evidence can reduce that further. Older presets can still have a limit of one. Compare **Retrieved**, **Available to cite** and **Cited** under the answer. If the selected passages leave part of the question unanswered, the chain can withhold the answer.
+
+![Chain editor with branches for reading the case and searching records](screens/chains.png)
+
+## Try two runs against the same records
+
+The order of the filters matters. Use the original RevenueGuard case, default BM25 search and an offline writer for both runs.
+
+1. In **Builder → Chains → Processing order**, select **Best match only** and choose **Add step**. Then add **Official records only**.
+2. Under **Additional source**, paste this one-line trial note.
+
+   `Signed waiver for unbilled work. How does the signed waiver affect unbilled work?`
+
+3. Choose **Open in Playground**. Ask *How does the signed waiver affect unbilled work?* and select **Run chain**. The note matches first. The next filter removes it, leaving no evidence. Expect **Evidence needed**.
+4. Return to **Builder → Chains**. Move **Official records only** above **Best match only**. Keep the same note, question and case. Run the chain again. Removing the note first leaves the official waiver eligible.
+5. Choose **Inspect trace → Compare** and select the earlier run. Check that the case revisions match. In **Communication**, inspect the filter outputs to see where the note disappeared. **Timeline** shows durations. **Decision log** shows business checks. [Read the trace](viewer.md) to inspect a tool or replay a saved step.
+
+## Reuse a chain
+
+- Change related-term matching, ranking, the minimum score or up to four ordered filters. An offline response template must include both `{facts}` and `{evidence}`. A model writer gets the question and numbered excerpts. Calder shows the case record separately.
+- Choose **Save preset** to keep settings in this browser. Presets can include trial text. Applying the draft to Playground or Evaluate also sets the product’s **Ask agent** chain for the same project in that tab. Trial notes stay in Playground.
+- Choose **Use in Evaluate** to compare the draft with project agents on a [fixed set of questions](../calder/experiments.md#compare-project-agents-and-the-ask-chain). Check the chain writer and evidence settings before running.
 
 ## Build a fulfillment check
 
-A matching order is insufficient when the warehouse has no stock. Run the two checks concurrently, then pick exactly one response.
+**Optional Python example.** The [chain engine](../chain.py) requires Python 3.11 or later and uses the standard library. Open a Python shell in the repository root. Enter the code after `>>>` or `...`. The other lines show expected output.
+
+An order can exist even when the warehouse has no stock. This chain reads the order, checks the item and its stock in parallel, then chooses one response. Expect a pick instruction for `PO-507` and a restock instruction for `PO-510`.
 
 ```pycon
 >>> from chain import Tool, Parallel, Route, Template, Parser
@@ -32,7 +71,7 @@ True
 
 ## Inspect your own chain
 
-Save the result from the example with the following two lines.
+In the same shell, save `run` to a new file. Choose another name if `order.json` already exists.
 
 ```python
 import json
@@ -40,9 +79,7 @@ from pathlib import Path
 Path("order.json").write_text(json.dumps(run, indent=2), encoding="utf-8")
 ```
 
-Open `viewer/trace.html` in your browser and choose `order.json`. You can also load the included `viewer/example.json`. The viewer reads the file on your device. It shows a waterfall of measured timings, selects the longest step and lets you follow dependencies back to the original request. A trace contains the full inputs and outputs. Keep sensitive data out of examples and exports.
-
-Use the graph above the timeline to inspect dependencies. See `viewer/trace.html` and the graph viewer guide for layouts and supported file formats.
+Open [viewer/trace.html](../viewer/trace.html) from your local copy in a browser. Choose `order.json` or try [viewer/example.json](../viewer/example.json). The viewer reads the file on your device. It highlights the longest step in a timing chart. Use the graph above it to trace the inputs back to the original order. A trace includes full inputs and outputs. Keep sensitive information out of examples and exports.
 
 ## Trace a nested call
 
@@ -64,9 +101,11 @@ A transient error can generate a `retry` event. The saved step retains its attem
 
 ## Runtime contract
 
+A chain accepts a JSON value. Its result includes the executed steps, their dependencies and measured timings. You can combine these operations to create custom tools, branch decisions and nested pipelines.
+
 | Stage | What the engine does |
 | --- | --- |
-| `a \| b` | Gives the output of a to b. Reusing the pipeline creates an independent run. |
+| `a \| b` | Passes the output of `a` into `b`. Reusing the pipeline creates an independent run. |
 | `Tool` | Calls a registered Python function with a copy of the input. Configure one to three attempts for transient timeout and connection errors. Use retries only on operations safe to repeat. |
 | `Parallel` | Runs two to eight named branches on a thread pool. It merges results by branch name in declaration order. The recorded start offsets show actual scheduling. |
 | `Route` | Evaluates the selector on a copy and gives the original payload to the chosen path. Unknown destinations raise an error. |

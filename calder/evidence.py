@@ -5,8 +5,8 @@ import os
 import re
 
 from . import neural
-from .evaluation import tokens
-from .retrieval import HybridIndex
+from .evaluation import numbers, tokens
+from .retrieval import HybridIndex, concepts
 
 
 DEFAULTS = dict(advanced=False, neural=False, hyde=False, cross_encoder=False, budget=6400)
@@ -77,9 +77,53 @@ _WHEN = re.compile(
 _STREET = re.compile(r"\b(?:p\.?\s*o\.?\s+box\s+\d+|\d+\s+(?:[\w.-]+\s+){1,5}"
                      r"(?:street|st|road|rd|lane|ln|way|avenue|ave|drive|dr|blvd|boulevard|plaza|court|ct))\b",re.I)
 
+# A matching subject (e.g. an order number) does not establish a requested
+# attribute. Require both its meaning and a value in one statement. Dates,
+# charges and phone numbers from other sentences are not interchangeable.
+_DURATION = (r"\b(?:\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|twelve|"
+             r"fifteen|twenty|thirty|sixty|ninety|a|an)[ -](?:(?:business|calendar|working)[ -])?"
+             r"(?:minutes?|hours?|days?|weeks?|months?|years?)\b|\b(?:lifetime|indefinitely|forever)\b")
+_DATE = (r"\b(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}|"
+         r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* \d{1,2}|"
+         r"(?:mon|tues|wednes|thurs|fri|satur|sun)day|tomorrow|immediately|noon|midnight|"
+         r"\d{1,2}:\d{2}|net[- ]?\d+|on receipt|upon (?:receipt|delivery|acceptance))\b")
+_RATE = r"\d\s*(?:%|percent\b|basis points?\b|bps\b)"
+_COST = r"(?:[$€£]|\b(?:USD|EUR|GBP)\s*)\d|\d\s*(?:dollars?|cents?|euros?|USD|EUR|GBP)\b"
+_DETAILS = {
+    # Question cue, evidence cue, value or explicit negative policy
+    "payment due": (r"\b(?:pay(?:ments?|able)?|invoice\w*|paid)\b.{0,35}\b(?:due|deadline)\b|"
+                    r"\b(?:when|due date)\b.{0,30}\b(?:pay|paid|payable)\b",
+                    r"\b(?:due|payable|pay by|must (?:be paid|pay)|payment terms|net[- ]?\d+)\b",
+                    _DATE+"|"+_DURATION+r"|\b(?:due|payable|paid|pay) (?:on|upon|at|after|before) \w+"),
+    "interest rate": (r"\b(?:interest rate|rate of interest|APR)\b",
+                      r"\b(?:interest|APR|overdue|late payments?)\b",
+                      _RATE+r"|\b(?:interest.free|no interest|interest (?:is )?(?:waived|does not apply))\b"),
+    "discount": (r"\b(?:which|what|how much|is there|do we|does)\b.{0,38}\b(?:discount|rebate)s?\b",
+                 r"\b(?:discount|rebate)s?\b", _RATE+"|"+_COST+r"|\bno (?:early payment )?(?:discount|rebate)s?\b"),
+    "warranty duration": (r"\b(?:how long|duration|length|term)\b.{0,42}\bwarrant\w*|\bwarranty (?:duration|period|term)\b",
+                          r"\b(?:warrant\w*|guarantee\w*|coverage)\b", _DURATION+"|"+_DATE+r"|\bno warranty\b"),
+    "retention period": (r"\bhow long\b.{0,45}\b(?:keep|retain\w*|archiv\w*|stor\w*)\b|\bretention period\b",
+                         r"\b(?:keep|kept|retain\w*|retention|archiv\w*|stor\w*|purg\w*|delet\w*)\b",
+                         _DURATION+"|"+_DATE+r"|\bno retention\b"),
+    "dispute deadline": (r"\b(?:deadline|how long|time limit|when)\b.{0,50}\b(?:disput\w*|appeal\w*|contest\w*)\b",
+                         r"\b(?:disput\w*|appeal\w*|contest\w*)\b",_DATE+"|"+_DURATION+r"|\bno (?:deadline|time limit)\b"),
+    "phone number": (r"\b(?:phone|telephone|contact|hotline|mobile) (?:number|no\.?)\b",
+                     r"\b(?:call|phone|telephone|tel|contact|hotline|mobile)\b",
+                     r"(?<![\w-])(?:\+?\d[\s().-]*){6,14}\d\b|\b(?:ext(?:ension)?\.?|dial|call)[: ]+\d{3,6}\b"),
+    "insurance coverage": (r"\bhow much\b.{0,30}\binsurance\b|\binsurance (?:limit|amount)\b",
+                           r"\b(?:insurance|insur[ea]\w*|coverage)\b", _COST+r"|\b(?:uninsured|no coverage|not insured)\b"),
+    "cancellation fee": (r"\b(?:cancellation|cancelation) (?:charge|fee|cost)\b",
+                         r"\bcancel\w*\b", _COST+"|"+_RATE+r"|\b(?:no (?:cancellation )?(?:charge|fee)|free|waived)\b"),
+}
+
 
 def _fields(question):
-    return [m[1]+m[2] for m in _FIELD.finditer(question)]+[m[1] for m in _TYPED.finditer(question)]
+    fields = [m[1]+m[2] for m in _FIELD.finditer(question)]+[m[1] for m in _TYPED.finditer(question)]
+    details = [key for key, (cue, _, _) in _DETAILS.items() if re.search(cue, question, re.I)]
+    # A specific deadline can be expressed as "net 30" or a relative period.
+    if "payment due" in details or "dispute deadline" in details:
+        fields = [f for f in fields if not f.lower().endswith(("deadline", "due date"))]
+    return list(dict.fromkeys([*details, *fields]))
 
 
 def _field_supported(label,doc):
@@ -87,8 +131,12 @@ def _field_supported(label,doc):
     words = label.casefold().split()
     # A topical match alone cannot substantiate a specific contact detail or time.
     body=doc.get("text","")
+    if label.lower() in _DETAILS:
+        _, subject, value = _DETAILS[label.lower()]
+        return any(re.search(subject, piece, re.I) and re.search(value, piece, re.I)
+                   for piece in _BOUNDARY.split(body))
     if words[-1] in ("date","deadline","time","duration","turnaround","window"):
-        return bool(_WHEN.search(body) or re.search(r"\b(?:no|without|unlimited|not subject to a) "
+        return bool(_WHEN.search(re.sub(r"(?:[$€£]|USD\s*)[\d.,]+", "", body)) or re.search(r"\b(?:no|without|unlimited|not subject to a) "
             r"(?:time limit|deadline|cutoff|waiting period)\b",body,re.I))
     if words[-1] in ("email","e-mail","address"):
         email=bool(re.search(r"[^\s@]+@[^\s@]+\.[\w-]+",body))
@@ -285,6 +333,67 @@ def uncovered(question, docs, refs):
         if peak >= 2 and not any(i in refs and n == peak for i, n in overlap):
             gaps.append(part)
     return gaps
+
+
+def answer_gaps(question, answer, sources, refs):
+    """Check the actual response, including repaired excerpts, independently of any answer key."""
+    gaps = uncovered(question, sources, refs)
+    plain = re.sub(r"\[\d{1,6}\]", "", answer).strip()
+    for label in _fields(question):
+        if label in gaps or _field_supported(label, {"text": plain}):
+            continue
+        # A concise value can omit the field name, but must occur in the
+        # same cited statement as its subject. Do not borrow a nearby date.
+        short = plain.strip(" .").casefold()
+        if label in _DETAILS and short and re.fullmatch(_DETAILS[label][2], short, re.I):
+            exact = re.compile(r"(?<![\w-])" + re.escape(short) + r"(?![\w%-]|\.\d)", re.I)
+            if any(exact.search(piece) and _field_supported(label, {"text": piece})
+                   for i, doc in enumerate(sources, 1) if i in refs and doc["id"] != "case:live"
+                   for piece in _BOUNDARY.split(doc["text"])):
+                continue
+        gaps.append(label)
+    # Check explicitly requested clauses separately. Source selection and a
+    # correct quotation alone do not show that the writer used the relevant line.
+    parts = [q.strip() for q in _CLAUSES.split(question) if q.strip()]
+    response = concepts(plain)
+    for part in parts:
+        if not re.match(r"^(?:who|what|when|which|how|where|why)\b", part, re.I):
+            continue
+        topic = concepts(part)
+        # Short answers can be just a value or a name. In that case require
+        # a cited sentence connecting the answer to the actual question.
+        asks_condition = re.search(r"\b(?:conditions?|prerequisites?|circumstances?)\b", part, re.I)
+        condition = re.search(r"\b(?:if|after|before|when|unless|requires?|subject to)\b",plain,re.I)
+        if (re.match(r"^when\b", part, re.I) and not _fields(part) and not condition
+                and not re.search(_DATE+"|"+_DURATION+r"|\b(?:at|on|upon|during|until|once|every|never)\s+\w+"
+                                  r"|\b\d{1,2}\s*(?:am|pm)\b", plain, re.I)):
+            gaps.append("time or condition")
+        if topic and not topic & response and not _fields(part) and not (asks_condition and condition):
+            connected = any(
+                topic & (terms | concepts(doc.get("id", "")+" "+doc.get("title", ""))) and response & terms
+                for i, doc in enumerate(sources, 1) if i in refs
+                for sentence in _BOUNDARY.split(doc["text"])
+                for terms in [concepts(sentence)]
+            )
+            if not connected:
+                gaps.append(part)
+        if (re.match(r"^(?:how (?:much|many)|what amount)\b", part, re.I)
+                or re.match(r"^what (?:does .+ cost|(?:is|was) (?:the )?(?:price|cost|fee|charge))\b", part, re.I)):
+            # An order number is not a quantity. Match the amount to its subject
+            # rather than accepting a number from a different claim.
+            values = [line for line in plain.splitlines() if not topic or topic & concepts(line)]
+            values = values or [plain]
+            if re.match(r"^how many times\b", part, re.I):
+                frequency = r"\b(?:only once|once (?:per|a|each)|once(?=\s*[.!?]?$)|twice|thrice|never)\b"
+                if not any(re.search(frequency, line, re.I)
+                           or any(numbers(count) for count in re.findall(r"\b(\w+) times?\b", line, re.I))
+                           or re.fullmatch(r"\s*\d+\s*\.?\s*", line) for line in values):
+                    gaps.append("frequency")
+            elif not any(numbers(_NAMED.sub("", CODE.sub("", line)))
+                       or re.search(r"\b(?:none|free|no charge|waived|zero)\b",line,re.I)
+                       for line in values):
+                gaps.append("quantity or amount")
+    return list(dict.fromkeys(gaps))
 
 
 def receipt(hits, offered, refs, options, trace):

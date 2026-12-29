@@ -201,8 +201,11 @@ class ProductGraphTests(unittest.TestCase):
                     self.assertLessEqual(len(reply["sources"]), 3)
                     self.assertIn(expected_fact, reply["answer"])
                     self.assertIn("[1]", reply["answer"])
-                    passage = reply["answer"].split("\n\n")[-1].removesuffix(" [1]")
-                    self.assertIn(passage, reply["sources"][0]["text"])
+                    passages = reply["answer"].split("\n\n")[-1].splitlines()
+                    self.assertEqual(reply["citations"], list(range(1, len(passages)+1)))
+                    for n, passage in enumerate(passages, 1):
+                        self.assertTrue(passage.endswith(f" [{n}]"))
+                        self.assertIn(passage.removesuffix(f" [{n}]"), reply["sources"][n-1]["text"])
                     self.assertEqual([t["node"] for t in reply["trace"]],
                                      ["Read question", "Search sources", "Rerank passages", "Read live record",
                                       "Evaluate checks", "Evidence gate", "Select excerpts", "Render prompt", "Check citations"])

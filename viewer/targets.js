@@ -61,7 +61,7 @@ globalThis.CalderTargets=(()=>{
     if(!t||t.live_reason)throw Error(summary(t,catalog))
     const assigned=t.profiles.map(id=>catalog.profiles.find(p=>p.id===id))
     if(assigned.some(p=>!p))throw Error('A model is no longer available. Refresh the page.')
-    const outside=assigned.filter(p=>!p.local)
+    const outside=assigned.filter(CalderModels.needsConfirmation)
     return !outside.length||confirm('Send the question and selected records to '+outside.map(p=>p.provider+' ('+p.label+')').join(', ')+'? Usage may incur charges.')
   }
   async function run(project,t,catalog,question,progress){

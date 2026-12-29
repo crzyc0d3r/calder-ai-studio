@@ -18,6 +18,32 @@ def answer(text, sources=None, **extra):
 
 
 class JudgingTests(unittest.TestCase):
+    def test_bad_label_cannot_certify_a_nonanswer(self):
+        source = dict(id="A", text="A payment was received on Wednesday.")
+        case = dict(question="When is payment due?", expected=["A"], reference=source["text"])
+        graded = judge(case,answer(source["text"]+" [1]",[source]))
+        self.assertEqual(graded["faithfulness"],1)
+        self.assertFalse(graded["completed"])
+        self.assertIn("payment due",str(graded["issues"]))
+
+    def test_shared_term_needs_the_exact_value_supported_by_both_sources(self):
+        a = {"id":"A","text":"Orders WO-183 through WO-197 cover this contract."}
+        b = {"id":"B","text":"The last delivery at the east site is WO-197."}
+        case = dict(question='Which term links “Orders WO-183 through ___ cover this contract” '
+                             'and “The last delivery at the east site is ___”?', expected=["A","B"],
+                    reference=a["text"]+"\n"+b["text"])
+        self.assertTrue(judge(case, answer("WO-197 [1] [2]", [a,b]))["completed"])
+        for reply in ("WO-197 [1]", "WO-183 [1] [2]", "WO-1970 [1] [2]",
+                      "Orders cover this contract. [1]\nThe last delivery at the east site is WO-197. [2]"):
+            self.assertFalse(judge(case, answer(reply,[a,b]))["completed"], reply)
+        different = dict(case, reference=case["reference"].replace("site is WO-197","site is WO-183"))
+        self.assertFalse(judge(different, answer("WO-197 [1] [2]",[a,b]))["completed"])
+
+    def test_single_blank_accepts_a_cited_value_but_not_the_rest_of_the_quote(self):
+        case = dict(RULE,question='Which value completes “Orders can be returned within ___ days”?')
+        self.assertTrue(judge(case,answer("30 [1]"))["completed"])
+        self.assertFalse(judge(case,answer("Orders can be returned within days. [1]"))["completed"])
+
     def test_scores_a_real_run_without_mutation_or_unserializable_output(self):
         state = Team([DEADLINE]).run(RULE["question"])
         inputs = copy.deepcopy((RULE, state))
@@ -74,6 +100,51 @@ class JudgingTests(unittest.TestCase):
         result = judge(RULE,answer("Orders can be returned. [1]",[conditional]))
         self.assertEqual(result["faithfulness"],0)
         self.assertIn("condition",str(result["issues"]))
+
+    def test_record_lookup_keeps_the_named_entry_and_identifier_together(self):
+        entry = "Hotel 04 in Sausalito is unbilled with $1,200.00 proposed under WO-804."
+        case = dict(question="Which entry does WO-804 refer to?", expected=["D"], reference=entry)
+        source = dict(DEPOT, text=entry)
+        for lookup,valid in (("WO-804 refers to Hotel 04 in Sausalito.", True),
+                             ("WO-803 refers to Hotel 04 in Sausalito.", False),
+                             ("WO-804 refers to Hotel 07 in Sausalito.", False),
+                             ("WO-804 refers to Hotel 04 in Oakland.", False),
+                             ("WO-804 does not refer to Hotel 04 in Sausalito.", False)):
+            with self.subTest(lookup=lookup):
+                result = judge(case, answer(f"{lookup} [1]\n{entry} [1]", [source]))
+                self.assertEqual(result["completed"], valid, result["issues"])
+                self.assertEqual(result["claims"][0]["supported"], valid)
+
+    def test_ids_do_not_excuse_swapped_participants_or_different_records(self):
+        entry = "Alder pays Linden under PO-51."
+        case = dict(question="Who pays Linden?", expected=["D"], reference=entry)
+        wrong = answer("Linden pays Alder under PO-51. [1]", [dict(DEPOT,text=entry)])
+        self.assertEqual(judge(case, wrong)["hallucination"], 1)
+        records = "Warehouse North is assigned to PO-51. Warehouse South is assigned to PO-52."
+        wrong = answer("PO-51 identifies Warehouse South. [1]", [dict(DEPOT,text=records)])
+        self.assertFalse(judge(case, wrong)["claims"][0]["supported"])
+        compound = "Warehouse North is unassigned, while Warehouse South is assigned to PO-51."
+        wrong = answer("PO-51 identifies Warehouse North. [1]", [dict(DEPOT,text=compound)])
+        self.assertFalse(judge(case, wrong)["claims"][0]["supported"])
+
+    def test_inflections_do_not_double_count_reference_terms(self):
+        policy = "A reviewer approves a billing correction only once and records the reference in the customer subledger."
+        receipts = "Record receipts against the correction reference."
+        case = dict(question="What does a reviewer approve, and what should we record against the correction reference?",
+                    expected=["A","B"], reference=policy+"\n"+receipts)
+        sources = [dict(id="A",text=policy),dict(id="B",text=receipts)]
+        summary = "A reviewer approves a billing correction only once. [1]\n"+receipts+" [2]"
+        partial = judge(case, answer(summary,sources))
+        self.assertTrue(partial["completed"], partial["issues"])
+        self.assertLess(partial["completeness"],1)
+        full = judge(case, answer(summary+"\nThe reference is recorded in the customer subledger. [1]",sources))
+        self.assertEqual(full["completeness"],1)
+        self.assertTrue(full["completed"], full["issues"])
+        for extra in ("The reference is recorded in the supplier ledger.",
+                      "The reference is never recorded in the customer subledger.",
+                      "The reference is recorded in the customer subledger after 15 days."):
+            with self.subTest(extra=extra):
+                self.assertFalse(judge(case, answer(summary+"\n"+extra+" [1]",sources))["completed"])
 
     def test_swapped_subject_day_and_order_cannot_hide_behind_high_overlap(self):
         fact="Alice sends eight units under PO-17 each Friday before noon."

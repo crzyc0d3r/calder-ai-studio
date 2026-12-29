@@ -10,7 +10,7 @@ import re
 from unicodedata import normalize
 from zlib import crc32
 
-__all__ = ["HybridIndex", "HNSW"]
+__all__ = ["HybridIndex", "HNSW", "concepts"]
 
 _MAX_DOCUMENTS = 512
 _MAX_TERMS = 20_000
@@ -67,8 +67,36 @@ _FAMILIES = (
 _NUMBERS = {word:str(i) for i,word in enumerate((
     "zero one two three four five six seven eight nine ten eleven twelve thirteen "
     "fourteen fifteen sixteen seventeen eighteen nineteen twenty").split())}
-_FILLERS = frozenset("has had have must could might may need needs should us me you your our s "
+_FILLERS = frozenset("has had have did must could might may need needs should us me you your our s "
                      "they their his her its them my there if any please about much many".split())
+# These expressions are related in questions but can mean different things
+# in the source. Preserve the original document vectors and exact spellings.
+_QUERY_FAMILIES = (
+    "maximum|upper limit|upper bound|exceed|at most",
+    "minimum|lower limit|lower bound|at least",
+    "cancel|invalidate|invalidation|lose validity|no longer valid|become invalid",
+    "revision|revise|update",
+    "go|went|gone",
+)
+_QUOTED = re.compile(r"""(?<!\w)["“‘']([^"“”‘’'\n]{1,100})["”’'](?!\w)""")
+_MEANING = frozenset("mean means meaning meanings define definition definitions sense senses "
+                     "interpret interpretations interpretation refer refers stand".split())
+_CONTEXT = frozenset("term word phrase expression someone colleague user asked asks asking "
+                     "different possible common various situations contexts here explain".split())
+
+
+def _quoted_topic(question):
+    """Focus requests for the meaning of a single expression, not ordinary quoted filters."""
+    phrases = list(_QUOTED.finditer(question))
+    if len(phrases) != 1:
+        return None
+    match = phrases[0]
+    frame = set(_terms(question[:match.start()] + " " + question[match.end():])) - _FILLERS
+    # A qualifier such as 'for satellite routing' is part of the question.
+    # Only strip framing that is entirely conversational.
+    if frame & _MEANING and not (frame - _MEANING - _CONTEXT):
+        return match[1].strip() or None
+    return None
 
 
 def _stem(term):
@@ -149,6 +177,29 @@ class _Vocabulary:
         self.forms[words] = key
         self.widths[words[0]] = max(len(words), self.widths.get(words[0], 0))
 
+    def add_query_forms(self, known=None):
+        """Only expand absent spellings. Never replace a project alias."""
+        self.expanded = set()
+        for group in _QUERY_FAMILIES:
+            options = {}
+            for name in group.split("|"):
+                words = tuple(map(_stem, _words(name)))
+                key = self.forms.get(words, words[0] if len(words) == 1 else None)
+                if known is not None and key is None and all(
+                    self.forms.get((w,), w) in known for w in words
+                ):
+                    # Prefer literal constituents when already present, even
+                    # if another document contains a related expression.
+                    continue
+                if key is None or not key.startswith("@"):
+                    options[name] = key
+            target = next((k for k in options.values() if k and (known is None or k in known)), None)
+            if target:
+                for name, key in options.items():
+                    if known is None or key not in known:
+                        self._register(name, target)
+                        self.expanded.add(tuple(map(_stem, _words(name))))
+
     def encode(self, text):
         words = _words(text)
         stems = list(map(_stem, words))
@@ -160,6 +211,15 @@ class _Vocabulary:
             if width > 1 or words[i] not in _STOP or (stems[i],) in self.forms:
                 yield self.forms.get(tuple(stems[i : i + width]), stems[i]), " ".join(words[i : i + width])
             i += width
+
+
+_ENGLISH = _Vocabulary([], {})
+_ENGLISH.add_query_forms()
+
+
+def concepts(text):
+    """Return English concept keys without project-specific aliases or filler words."""
+    return {key for key, word in _ENGLISH.encode(text) if word not in _FILLERS}
 
 
 def _dot(left, right):
@@ -397,6 +457,9 @@ class HybridIndex:
         avg = sum(lengths) / n
         self._norm = [1.2 * (0.25 + 0.75 * size / avg) for size in lengths]
         self._idf = {t: log1p((n - len(p) + 0.5) / (len(p) + 0.5)) for t, p in self._postings.items()}
+        self._forms = defaultdict(list)
+        for token in self._postings:
+            self._forms[_stem(token)].append(token)
         # Keep literal postings separate. Fit the latent subspace on concept
         # frequencies so different spellings share contextual neighborhoods.
         self._vocabulary = _Vocabulary(self._docs, aliases)
@@ -432,6 +495,7 @@ class HybridIndex:
             raise ValueError(f"Corpus exceeds {_MAX_TERMS} distinct concepts.")
         self._semantic_idf = {t: log1p((n - freq + 0.5) / (freq + 0.5)) for t, freq in df.items()}
         self._rows = [self._weight(tf) for tf in counts]
+        self._vocabulary.add_query_forms(self._semantic_idf)
 
     def _weight(self, counts):
         weights = {word: (1 + log(freq)) * (1 + self._semantic_idf[word]) for word, freq in counts.items()}
@@ -461,16 +525,30 @@ class HybridIndex:
         _positive(limit, "limit")
         if not _number(minimum) or not 0 <= minimum <= 100:
             raise ValueError("minimum must be a score from 0 to 100.")
-        tokens = _terms(question)
+        # A definition request can contain many conversational words and
+        # just one real concept. Keep the usual unknown-topic guard intact.
+        topic = _quoted_topic(question)
+        focus = topic or question
+        tokens = _terms(focus)
         known = Counter(t for t in tokens if t in self._postings)
-        units = [(key, word) for key, word in self._vocabulary.encode(question) if word not in _FILLERS]
+        if topic and mode == "lexical":
+            for token in tokens:
+                for form in self._forms.get(_stem(token), ()):
+                    known.setdefault(form, 1)
+        units = [(key, word) for key, word in self._vocabulary.encode(focus) if word not in _FILLERS]
         if not units:
-            units = list(self._vocabulary.encode(question))
+            units = list(self._vocabulary.encode(focus))
         mapped = {key: word for key, word in units if key in self._basis}
         unique = len({key for key, _ in units})
         query_coverage = len(mapped) / max(1, unique)
         if (not known and mode == "lexical") or (not mapped and mode != "lexical"):
             return []
+        # An inferred limit or validity expression on its own cannot support
+        # a different, unknown subject ("upper bound for snowfall").
+        if mode != "lexical" and len(mapped) == 1 and unique > 1:
+            matched, = mapped.values()
+            if tuple(map(_stem, matched.split())) in self._vocabulary.expanded:
+                return []
 
         lexical = self._bm25(known)
         ordered = sorted(lexical, key=lambda i: (-lexical[i], i))
@@ -539,6 +617,9 @@ class HybridIndex:
                 strength = saturation
             elif mode == "dense":
                 strength = 0.62 * cosine + 0.23 * related + 0.15 * proximity
+                if topic and tokens and all(t in self._surface_terms[i] for t in tokens):
+                    # Favor the quoted spelling over words in the same concept family.
+                    strength += 0.15
             else:
                 strength = (
                     0.28 * fusion

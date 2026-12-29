@@ -44,7 +44,7 @@ globalThis.CalderLibrary=(()=>{
           <label>Search mode<select name="mode">${Object.entries(modes).map(([id,[label]])=>
             `<option value="${id}"${id===status.default_mode?' selected':''}>${label}</option>`).join('')}</select></label>
           <small class="lib-mode"></small>
-          ${status.neural?'<div><label class="row lib-check"><input type="checkbox" name="neural">Use local neural embeddings</label><small class="lib-neural" hidden></small></div>':''}
+          ${status.neural?`<div><label class="row lib-check"><input type="checkbox" name="neural">Use ${status.network_embeddings?'network':'local'} neural embeddings</label><small class="lib-neural" hidden></small></div>`:''}
           <form class="lib-search"><input aria-label="Search indexed passages" name="query" minlength="2" maxlength="320" required><button class="primary">Search</button></form>
           <div class="lib-results"></div>
           <div class="lib-training"></div>
@@ -62,9 +62,11 @@ globalThis.CalderLibrary=(()=>{
       const hint=get('.lib-neural')
       if(hint){
         hint.hidden=!neural()
-        hint.textContent=status.editable
-          ?`The first search prepares missing embeddings with ${status.neural}. Each batch and query uses local model quota.`
-          :`Each query uses local model quota for ${status.neural}.`
+        hint.textContent=status.network_embeddings
+          ?`Queries and any missing passages go to ${status.neural} on your selected network server.`
+          :status.editable
+            ?`The first search prepares missing embeddings with ${status.neural}. Each batch and query uses local model quota.`
+            :`Each query uses local model quota for ${status.neural}.`
       }
     }
     modeHint()

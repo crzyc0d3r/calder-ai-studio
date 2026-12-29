@@ -51,6 +51,16 @@ services:
       retries: 20
   workspace:
     <<: *app
+    environment:
+      <<: *connection
+      CALDER_LM_STUDIO_HOST: ${CALDER_LM_STUDIO_HOST:-host.docker.internal}
+      CALDER_LM_STUDIO_PORT: ${CALDER_LM_STUDIO_PORT:-1234}
+      CALDER_LM_STUDIO_SCHEME: ${CALDER_LM_STUDIO_SCHEME:-http}
+      CALDER_LM_STUDIO_NETWORK_EMBEDDINGS: ${CALDER_LM_STUDIO_NETWORK_EMBEDDINGS:-0}
+      CALDER_LM_STUDIO_DISCOVER: ${CALDER_LM_STUDIO_DISCOVER:-1}
+      CALDER_MODEL: ${CALDER_MODEL:-}
+      CALDER_EMBED_MODEL: ${CALDER_EMBED_MODEL:-}
+      CALDER_RERANK_MODEL: ${CALDER_RERANK_MODEL:-}
     depends_on:
       postgres:
         condition: service_healthy

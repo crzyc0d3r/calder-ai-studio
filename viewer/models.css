@@ -22,6 +22,29 @@
 #streamPath span+span:before{content:'→';color:#80b6a9}
 #streamPath span:last-child{color:#fff}
 #streamDraft:not(:empty){border-top:1px solid #427167;padding-top:10px;margin-top:11px;white-space:pre-line;max-height:150px;overflow:auto}
+.lmConnection{margin-bottom:20px}
+.lmConnection h2{font-size:21px}
+.lmReset{color:var(--pine);padding:4px 8px}
+.lmFields{display:grid;grid-template-columns:minmax(12rem,1fr) 7rem 8rem auto;align-items:end;gap:12px;margin:16px 0 8px}
+.lmFields label{display:grid;gap:5px;min-width:0;font-size:14px;font-weight:600}
+.lmFields input,.lmFields select,.lmFields button{height:42px}
+.lmFields input,.lmFields select{width:100%;font-weight:400}
+.lmFields .row{flex-wrap:nowrap}
+.lmPermission{display:flex;align-items:baseline;gap:8px;font-size:14px;margin-top:10px;cursor:pointer}
+.lmPermission input{margin:0;accent-color:var(--pine);flex:none}
+.lmMessage:not(:empty){margin-top:12px;border-radius:8px;padding:9px 12px;font-size:14px;overflow-wrap:anywhere;background:var(--paper)}
+.lmMessage[data-state=ok]{background:var(--pale);color:var(--pine)}
+.lmMessage[data-state=error]{background:#fff2ec;color:#8a331c}
+@media(max-width:960px){
+  .lmFields{grid-template-columns:minmax(0,1fr) 7rem 8rem}
+  .lmFields .row{grid-column:1/-1}
+}
+@media(max-width:620px){
+  .lmFields{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .lmFields label:first-child{grid-column:1/-1}
+  .lmFields button{flex:1;height:auto;min-height:42px;padding:9px 5px}
+  .lmReset{padding-inline:0}
+}
 .modelGrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.12fr);gap:20px;align-items:start}
 .modelGrid .panel.space{margin:0}
 .modelGrid h2{font-size:21px}

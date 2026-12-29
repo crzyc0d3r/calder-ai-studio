@@ -1,0 +1,18 @@
+﻿"Investigation","Revision","Decision","Order","Customer","Status","Rate USD","Invoiced USD","Credits USD","Received USD","Correction USD","Reason","Evidence","Model","Model calls","Last action","Last actor","Recorded at","Review note"
+"Northline Foods · Installation audit","2","Approved","NL-101","Northline Foods","Proposed","1450.50","0.00","0.00","0.00","1450.50","Accepted fee $1,450.50 less $0.00 invoiced and $0.00 credited.","orders.csv · row 2 — Work · NL-101 · Northline Foods · Confirmed
+agreement.txt — Northline Foods agrees to pay $1,450.50 per accepted installation.","gemma-4-26b-a4b-it-ultra-uncensored-heretic","2","approve","Local operator","2026-12-29T01:17:37.667548+00:00","Checked Northline work orders, amendment AM-10 and approved credits."
+"Northline Foods · Installation audit","2","Approved","NL-104","Northline Foods","Proposed","1450.50","0.00","150.25","0.00","1300.25","Accepted fee $1,450.50 less $0.00 invoiced and $150.25 credited.","orders.csv · row 5 — Work · NL-104 · Northline Foods · Confirmed
+activity.csv · row 3 — Credit · NL-104 · CM-118 · $150.25 · Confirmed
+agreement.txt — Northline Foods agrees to pay $1,450.50 per accepted installation.","gemma-4-26b-a4b-it-ultra-uncensored-heretic","2","approve","Local operator","2026-12-29T01:17:37.667548+00:00","Checked Northline work orders, amendment AM-10 and approved credits."
+"Northline Foods · Installation audit","2","Approved","NL-106","Northline Foods","Proposed","1450.50","500.00","0.00","0.00","950.50","Accepted fee $1,450.50 less $500.00 invoiced and $0.00 credited.","orders.csv · row 7 — Work · NL-106 · Northline Foods · Confirmed
+activity.csv · row 5 — Invoice · nl106 · IN-095 · $500.00
+agreement.txt — Northline Foods agrees to pay $1,450.50 per accepted installation.","gemma-4-26b-a4b-it-ultra-uncensored-heretic","2","approve","Local operator","2026-12-29T01:17:37.667548+00:00","Checked Northline work orders, amendment AM-10 and approved credits."
+"Northline Foods · Installation audit","2","Approved","NL-102","Northline Foods","Billed","1450.50","1450.50","0.00","600.00","0.00","Invoices and approved credits cover the fee.","orders.csv · row 3 — Work · NL-102 · Northline Foods · Confirmed
+activity.csv · row 2 — Invoice · NL-102 · IN-082 · $1,450.50
+activity.csv · row 4 — Receipt · NL-102 · PAY-12 · $600.00
+agreement.txt — Northline Foods agrees to pay $1,450.50 per accepted installation.","gemma-4-26b-a4b-it-ultra-uncensored-heretic","2","approve","Local operator","2026-12-29T01:17:37.667548+00:00","Checked Northline work orders, amendment AM-10 and approved credits."
+"Northline Foods · Installation audit","2","Approved","NL-103","Northline Foods","Excluded","1450.50","0.00","0.00","0.00","0.00","Signed waiver removes the fee.","orders.csv · row 4 — Work · NL-103 · Northline Foods · Confirmed
+agreement.txt — Signed amendment AM-10 waives the installation fee for work order NL-103 only.
+agreement.txt — Northline Foods agrees to pay $1,450.50 per accepted installation.","gemma-4-26b-a4b-it-ultra-uncensored-heretic","2","approve","Local operator","2026-12-29T01:17:37.667548+00:00","Checked Northline work orders, amendment AM-10 and approved credits."
+"Northline Foods · Installation audit","2","Approved","NL-105","Northline Foods","Excluded","1450.50","0.00","0.00","0.00","0.00","Work has not been accepted.","orders.csv · row 6 — Work · NL-105 · Northline Foods · Unconfirmed
+agreement.txt — Northline Foods agrees to pay $1,450.50 per accepted installation.","gemma-4-26b-a4b-it-ultra-uncensored-heretic","2","approve","Local operator","2026-12-29T01:17:37.667548+00:00","Checked Northline work orders, amendment AM-10 and approved credits."

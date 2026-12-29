@@ -2,9 +2,8 @@
 import argparse
 import importlib
 import json
-import os
 import re
-from calder import storage
+from calder import lmstudio, storage
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from http.cookies import SimpleCookie, CookieError
@@ -171,7 +170,7 @@ class Workspace(BaseHTTPRequestHandler):
         if path == "/api/catalog":
             return self.send(dict(products={slug:dict(name=p.NAME,examples=studio.EXAMPLES[slug])
                                             for slug,p in PRODUCTS.items()},
-                                  defaults=DEFAULTS,filters=FILTERS,model=os.environ.get("CALDER_MODEL","")))
+                                  defaults=DEFAULTS,filters=FILTERS,model=lmstudio.models().chat))
         if path == "/studio":
             return self.send(b"",status=302,location="/studio/")
         if path in STUDIO_ASSETS:

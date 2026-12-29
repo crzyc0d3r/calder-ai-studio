@@ -211,6 +211,32 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual([event["role"] for event in deltas], ["chain", "chain"])
 
     @patch.dict(os.environ, CALDER_MODEL="local-model", CALDER_PROVIDERS_JSON="[]")
+    @patch("calder.lmstudio.reasoning_enabled", return_value=True)
+    @patch("calder.providers.chat")
+    def test_reasoning_writer_receives_policy_context_and_returns_cited_rules(self, chat, _):
+        from revenueguard.product import DOCS
+        case = dict(facts="Private ledger summary", version=0, docs=DOCS)
+        for question, source, sentence in [
+            ("Which credits reduce the balance?", "FIN", "Apply approved credits to the remaining balance."),
+            ("How does the signed waiver affect unbilled work?", "W12",
+             "The installation fee at Hotel 12 is waived only when the countersigned amendment is on file.")
+        ]:
+            with self.subTest(question=question):
+                doc = next(d for d in DOCS if d["id"] == source)
+                claim = dict(text=sentence, citations=[1])
+                chat.return_value = dict(content=json.dumps(dict(claims=[claim])), tool_calls=[])
+                out = investigate("revenueguard", question, case, dict(model=True,profile="lmstudio"))
+                model = next(s for s in out["spans"] if s["kind"]=="model")
+                request = model["calls"][0]["inputs"]
+                prompt = request["messages"][1]["content"]
+                self.assertIn("[1] "+doc["title"]+"\n"+doc["text"],prompt)
+                self.assertNotIn(case["facts"],prompt)
+                self.assertEqual(request["max_tokens"],chat.call_args.kwargs["max_tokens"])
+                self.assertGreater(request["max_tokens"],640)
+                self.assertEqual(out["evidence"]["cited"],[source])
+                self.assertEqual(out["status"],"answered")
+
+    @patch.dict(os.environ, CALDER_MODEL="local-model", CALDER_PROVIDERS_JSON="[]")
     @patch("calder.providers.HTTPConnection")
     def test_chain_stream_preserves_only_public_model_data(self, connection):
         events = []

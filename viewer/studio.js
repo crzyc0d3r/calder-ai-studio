@@ -102,7 +102,7 @@ function heading(step){
     case 'record':return 'Revision '+d.revision
     case 'policy':return d.flags.length?d.flags.length+' flagged':'Checks clear'
     case 'route':return d.selected==='answer'?'Evidence found':'No evidence'
-    case 'context':return count(d.evidence.split('\n').length,'excerpt')
+    case 'context':return count(step.calls.filter(c=>c.name==='Extract passage'&&c.status==='ok').length,'excerpt')
     case 'prompt':return d.length+' characters'
     case 'model':return 'Model inference'
     case 'parser':return d.citations.length+' cited'
@@ -192,7 +192,11 @@ function canvas(){
   $('#next').disabled=selected>=active.spans.length-1
 }
 function sources(run){
-  return run.sources.map((d,i)=>`<details><summary><span>${d.score.toFixed(1)}</span>[${i+1}] ${escape(d.title)}</summary><p>${escape(d.text)}</p><small>Matched terms · ${escape(d.terms.join(', ')||'Related terms')}</small></details>`).join('')
+  return run.sources.map(d=>{
+    const position=run.evidence.offered.indexOf(d.id)
+    const ref=position<0?'Not offered ·':`[${position+1}]`
+    return `<details><summary><span>${d.score.toFixed(1)}</span>${ref} ${escape(d.title)}</summary><p>${escape(d.text)}</p><small>Matched terms · ${escape(d.terms.join(', ')||'Related terms')}</small></details>`
+  }).join('')
 }
 function inspect(){
   const el=$('#inspector')
@@ -252,7 +256,7 @@ function drawChecks(){
   </div></div>`
 }
 function compareSide(r){
-  const lines=[['Case revision',r.version],['Outcome',r.status],['Engine steps',r.spans.length],['Time',speed(r.duration)],['Sources',r.sources.length+' of '+r.config.limit],['Score cutoff',r.config.minimum],['Filters',r.config.filters.join(' → ')||'None'],['Citations',r.citations.length+' of '+r.config.passages],['Related terms',r.config.expand?'On':'Off'],['Reranking',r.config.rerank?'On':'Off'],['Mode',r.config.model?r.config.profile||'Model':'Extractive'],['Tokens',r.usage?.calls?r.usage.total??'Unknown':'—']]
+  const lines=[['Case revision',r.version],['Outcome',r.status],['Engine steps',r.spans.length],['Time',speed(r.duration)],['Sources',r.sources.length+' of '+r.config.limit],['Score cutoff',r.config.minimum],['Filters',r.config.filters.join(' → ')||'None'],['Citations',r.citations.length+' of '+r.evidence.offered.length+' offered'],['Related terms',r.config.expand?'On':'Off'],['Reranking',r.config.rerank?'On':'Off'],['Mode',r.config.model?r.config.profile||'Model':'Extractive'],['Tokens',r.usage?.calls?r.usage.total??'Unknown':'—']]
   return `<h3>${escape(r.origin)} · ${clock(r.created)}</h3><p>${escape(r.question)}</p>${lines.map(([k,v])=>'<div class="line"><span>'+k+'</span><b>'+escape(v)+'</b></div>').join('')}<div class="answer">${escape(r.answer)}</div>${sources(r)}`
 }
 function comparison(){
@@ -306,7 +310,7 @@ function diagram(filters){
   const shared=mode!=='lexical'||CalderDesigner.readControls($('#chainEvidence')).advanced
   $('#expand').disabled=$('#rerank').disabled=shared
   $('#termHint').hidden=!shared
-  const passages=+$('#passages').value
+  const passages=Math.min(+$('#passages').value,+$('#limit').value)
   const label=host.catalog.profiles.find(p=>p.id===profile)?.label
   const steps=filters.map((f,i)=>node('filter',f,'Filter '+(i+1),'transforms')).join('')
   $('#chainMap').innerHTML=`
@@ -321,7 +325,7 @@ function diagram(filters){
     <div class="cpStart cpGate">${icon('route')}Evidence available?</div>
     <div class="cpSplit">
       <div><strong>Yes</strong>
-        ${node('context','Select excerpts',count(passages,'passage'),'passages')}
+        ${node('context','Select excerpts','Up to '+count(passages,'passage'),'passages')}
         ${node('prompt','Render prompt',count($('#template').value.length,'character'),'template')}
         ${profile?node('model','Draft claims',label,'chainProfile'):''}
         ${node('parser','Check citations',profile?'Model answer':'Offline excerpts','chainProfile')}
@@ -359,7 +363,8 @@ function build(){
     <details><summary>Additional source</summary><p>Use synthetic plain text. A note affects only this chain. It is retained with the run.</p>
     <label>Trial note<textarea id="note" maxlength="6000" rows="4"></textarea></label></details>
     <details><summary>Compose the answer</summary>
-    <label>Passages to cite<input id="passages" type="number" min="1" max="3" required></label>
+    <label>Max passages for the writer<input id="passages" type="number" min="1" max="3" required></label>
+    <small>The writer can use up to three matching sources within the evidence budget. Choose one to restrict the answer to a single source.</small>
     <label>Response template<textarea id="template" maxlength="1600" rows="4" required></textarea></label>
     <p class="muted">Include both <code>{facts}</code> and <code>{evidence}</code>. Keep the numbered references in the evidence intact.</p>
     <p class="muted">The model receives the question and numbered excerpts. Calder verifies citations and presents the case record separately. The offline template inserts facts directly.</p></details>
@@ -473,7 +478,7 @@ function editSurface(){
 function playResult(){
   const r=answer,c=settings()
   const el=$('#playResult')
-  const summary=`<p class="cpSummary">${escape(modes[c.mode])} · Top ${escape(c.limit)} · ${count(c.filters.length,'filter')}${c.note?' · Trial note included':''}</p>`
+  const summary=`<p class="cpSummary">${escape(modes[c.mode])} · Top ${escape(c.limit)} · Up to ${count(Math.min(c.limit,c.passages),'passage')} · ${count(c.filters.length,'filter')}${c.note?' · Trial note included':''}</p>`
   if(!r){
     el.innerHTML=summary+`<section><h3>Try a question</h3>
       ${catalog.products[slug].examples.map((q,i)=>`<button class="cpExample" data-try="${i}">${icon('input')}${escape(q)}</button>`).join('')}</section>`

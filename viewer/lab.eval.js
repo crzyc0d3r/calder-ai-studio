@@ -27,7 +27,7 @@ const EvalLab=(()=>{
   const stamp=()=>suite.version?'Version '+suite.version:'Unsaved draft'
   const currentResult=()=>report?.methods.find(m=>m.mode===mode)
   const rowById=id=>suite.cases.find(r=>r.id===id)
-  const scopeName=s=>s==='reviewed'?'Reviewed labels':'Draft labels'
+  const scopeName=s=>s==='reviewed'?'Reviewed labels':'Draft preview'
   const score=(v,warn=false)=>v==null?'—':`<span class="ev-score ${warn?'ev-negative':''}" style="--ev-width:${pct(v)}">${pct(v)}</span>`
   const escDoc=d=>`<details class="ev-proof"><summary>${esc(d.title)} <small>${esc(d.id)}</small></summary><p>${esc(d.text)}</p></details>`
   function proofs(ids){
@@ -72,7 +72,7 @@ const EvalLab=(()=>{
     suite=nextSuite
     report=null;mode=null;selected=0;focus=0;panel='cases';group='all';filter='all';paired=null
     // Switching the test data should not discard a workflow brought over from Builder.
-    const scope=suite.reviewed===suite.cases.length?'reviewed':'draft'
+    const scope=suite.reviewed?'reviewed':'draft'
     options=options?.builder?{...options,scope,offset:0,count:null}:{scope,limit:3,minimum:0,hops:2,
       modes:['lexical','dense','hybrid','graph'],useOrder:false}
   }
@@ -143,8 +143,8 @@ const EvalLab=(()=>{
         options.minimum=saved.minimum
         options.hops=saved.hops
       }
-      options.offset=report.offset||0
-      options.count=report.questions<report.available?report.questions:null
+      options.offset=options.scope===report.scope?report.offset||0:0
+      options.count=options.scope===report.scope&&report.questions<report.available?report.questions:null
       render()
     }
     else render()
@@ -156,8 +156,9 @@ const EvalLab=(()=>{
     index=await api('index')
     group='all';filter='all';panel='cases'
     selected=Math.max(0,Math.min(selected,suite.cases.length-1))
-    if(options.scope==='draft'&&suite.reviewed===suite.cases.length)options.scope='reviewed'
-    else if(!suite.reviewed)options.scope='draft'
+    options.scope=suite.reviewed?'reviewed':'draft'
+    options.offset=0
+    options.count=null
     render()
   }
   const choices=new Map()
@@ -180,7 +181,7 @@ const EvalLab=(()=>{
   const agentOrder=()=>options.builder?.order||config.order
   const evidenceForRun=value=>selection().inference==='@offline'?
     {...value,hyde:false,neural:false,cross_encoder:false}:value
-  const chainSummary=c=>esc(method(c.mode))+' · Top '+esc(c.limit)
+  const chainSummary=c=>esc(method(c.mode))+' · Top '+esc(c.limit)+' · Up to '+Math.min(c.limit,c.passages)+' passage'+(Math.min(c.limit,c.passages)===1?'':'s')
   const writerName=id=>profiles([id]).map(modelName)[0]||'Offline'
   function plan(){
     const saved=target(),agent=agentModel()
@@ -212,7 +213,7 @@ const EvalLab=(()=>{
     const neural=!saved&&[p.request.config.evidence,draft?.evidence].some(e=>e?.neural||e?.hyde||e?.cross_encoder)
     const agentProfiles=p.request.chain?profiles([...Object.values(p.request.config.models||{}),...p.request.compare_models]):assigned
     const agentNames=agentProfiles.map(modelName).join(', ')
-    const engine=!active?(neural?'Local retrieval models · Offline answers':'Offline · No LLM'):
+    const engine=!active?(neural?'Retrieval models · Offline answers':'Offline · No LLM'):
       p.request.chain?(agentNames?'Agents · '+agentNames:'Offline agents'):agentNames
     const total=count*runs.length
     const desc=saved?kindLabel[saved.kind]:runs.length+' method'+(runs.length===1?'':'s')
@@ -255,10 +256,10 @@ const EvalLab=(()=>{
   async function run(){
     const p=plan()
     if(p.reason)throw Error(p.reason)
-    const remote=p.assigned.filter(m=>!m.local)
-    if(remote.length&&!confirm('Run '+(p.count*p.runs.length)+' checks using '+remote.map(modelName).join(', ')+'? Questions and selected evidence will be sent to these providers. Each check can make multiple paid calls.'))return
+    const outside=p.assigned.filter(CalderModels.needsConfirmation)
+    if(outside.length&&!confirm('Run '+(p.count*p.runs.length)+' checks using '+outside.map(modelName).join(', ')+'? Questions and selected evidence will be sent to these providers. Each check can make multiple paid calls.'))return
     if(!suite.id)await save()
-    const body={project:workspace,action:'eval_run',suite:suite.id,...p.request,allow_remote:!!remote.length,profile_revision:catalog.profile_revision}
+    const body={project:workspace,action:'eval_run',suite:suite.id,...p.request,allow_remote:p.assigned.some(m=>!m.local),profile_revision:catalog.profile_revision}
     const progress=$('evProgress'),stop=$('evStop')
     progress.textContent='Starting '+(p.count*p.runs.length)+' checks…'
     try{
@@ -305,7 +306,8 @@ const EvalLab=(()=>{
     const first=out.methods[0]
     mode=first.mode
     filter='all';focus=Math.max(0,first.rows.findIndex(r=>!r.completed))
-    options.scope=out.scope
+    // Opening an older preview must not silently select unreviewed cases for the next run.
+    options.scope=suite.reviewed?'reviewed':out.scope
     render()
   }
   function download(name,value){
@@ -351,7 +353,7 @@ const EvalLab=(()=>{
         </div>
         <div class="row">
           ${nextRun(p)}
-          ${action('run',svg('run')+(stored?'Run evaluation':'Save &amp; run'),'ev-launch',suite.cases.length&&!p.reason?'':'disabled')}
+          ${action('run',svg('run')+(options.scope==='reviewed'?'Run evaluation':stored?'Preview draft':'Save &amp; preview'),'ev-launch',suite.cases.length&&!p.reason?'':'disabled')}
         </div>
         ${p.reason?`<span class="ev-block">${esc(p.reason)}</span>`:''}
       </div>
@@ -395,18 +397,21 @@ const EvalLab=(()=>{
     return `<div class="ev-ribbon">${[...counts].map(([,n],i)=>`<i style="flex:${n};background:${colors[i%7]}"></i>`).join('')}</div>
       <div class="row ev-legend"><b>${suite.cases.length} cases</b>${[...counts].map(([k,n],i)=>`<span><i style="background:${colors[i%7]}"></i>${title(k)} ${n}</span>`).join('')}</div>`
   }
+  const checks=c=>suite.review_notes?.[c.id]||[]
+  const reviewHints=c=>checks(c).length?`<ul class="ev-note">${checks(c).map(v=>`<li>${esc(v)}</li>`).join('')}</ul>`:''
   function casesView(){
-    const groups=[['all','All cases'],['draft','Draft labels'],['reviewed','Reviewed labels'],...Array.from(new Set(suite.cases.map(c=>c.kind)),k=>['kind:'+k,Object.hasOwn(labels,k)?labels[k]:k])]
-    const matches=c=>group==='all'||(group==='reviewed'&&c.review)||(group==='draft'&&!c.review)||group==='kind:'+c.kind
+    const flagged=suite.cases.filter(c=>checks(c).length).length
+    const groups=[['all','All cases'],['flagged','Check first ('+flagged+')'],['draft','Draft labels'],['reviewed','Reviewed labels'],...Array.from(new Set(suite.cases.map(c=>c.kind)),k=>['kind:'+k,Object.hasOwn(labels,k)?labels[k]:k])]
+    const matches=c=>group==='all'||(group==='flagged'&&checks(c).length)||(group==='reviewed'&&c.review)||(group==='draft'&&!c.review)||group==='kind:'+c.kind
     if(!suite.cases[selected]||!matches(suite.cases[selected]))selected=suite.cases.findIndex(matches)
     const item=suite.cases[selected]
-    $('evArea').innerHTML=`<div class="row split ev-subhead"><p class="muted">${suite.cases.some(c=>c.review?.external)?'External reviews are declared by the importer. Reviewer identities are unverified.':'Generated cases and ordinary imports start as drafts. Check each question against the sources before approval.'}</p>
+    $('evArea').innerHTML=`<div class="row split ev-subhead"><p class="muted">${suite.cases.some(c=>c.review?.external)?'External reviews are declared by the importer. Reviewer identities are unverified.':'Only reviewed labels count toward an evaluation. Preview drafts separately or use Check first to inspect flagged cases.'}</p>
       <div class="row">${action('import','Import labels')}${action('addcase',svg('plus')+'Add case','primary')}</div></div>
       <div class="ev-columns">
         <div class="panel ev-pane"><div class="ev-bar row split"><h2>Questions</h2><select id="evGroup" aria-label="Filter test cases">${opts(groups,group)}</select></div>
         <div class="ev-list" id="evList">${suite.cases.map((row,i)=>matches(row)?`<button data-ev="pick" data-val="${i}" aria-pressed="${selected===i}">
           <span class="ev-index">${String(i+1).padStart(2,'0')}</span><span>${esc(row.question)}
-          <small>${title(row.kind)} · ${row.expected.length?row.expected.length+' expected':'Abstain'} · ${row.review?'Reviewed':'Draft'}</small></span></button>`:'').join('')||'<p class="space">No matching cases.</p>'}</div></div>
+          <small>${title(row.kind)} · ${row.expected.length?row.expected.length+' expected':'Abstain'} · ${row.review?'Reviewed':checks(row).length?'Check first':'Draft'}</small></span></button>`:'').join('')||'<p class="space">No matching cases.</p>'}</div></div>
         <div class="panel ev-pane" id="evInspect">${item?caseView(item):'<p class="space">Select another category or add a question.</p>'}</div>
       </div>`
     $('evGroup').onchange=e=>{group=e.target.value;casesView()}
@@ -415,7 +420,7 @@ const EvalLab=(()=>{
     return `<div class="ev-bar row split"><h2>Label review</h2><div class="row">
       ${action('editcase',svg('edit')+'Edit label')}${action('remove','Remove','ev-text',suite.cases.length<2?'disabled':'')}</div></div>
       <div class="space ev-body"><div class="row split">${chip(c.review?'Reviewed':'Draft',!c.review)}<small>${title(c.kind)} · By ${esc(c.author)}</small></div>
-      <h3>${esc(c.question)}</h3>
+      <h3>${esc(c.question)}</h3>${reviewHints(c)}
       <small>Expected sources</small>${c.expected.length?proofs(c.expected):'<p>None. The agent should abstain.</p>'}
       ${c.expected.length?`<small>Reference answer</small><p class="ev-ref">${esc(c.reference||'No reference supplied. Completeness uses expected citations only.')}</p>`:''}
       ${c.rationale?`<small>Label rationale</small><p>${esc(c.rationale)}</p>`:''}
@@ -434,6 +439,7 @@ const EvalLab=(()=>{
   }
   function resultsView(){
     if(!report){$('evArea').innerHTML='<div class="panel space"><h2>No results for this version</h2><p class="muted">Run an evaluation to compare methods and inspect each answer.</p></div>';return}
+    const draft=report.scope==='draft'
     const selectedRun=currentResult(),s=selectedRun.summary
     const p=plan(), prior=report.methods[0].config,priorChain=report.methods.find(m=>m.mode==='chain')?.config
     const pending=options.scope!==report.scope||(options.offset||0)!==(report.offset||0)||
@@ -446,7 +452,7 @@ const EvalLab=(()=>{
     const methods=report.methods
     const metrics=metricsByFamily[family]
     const counts=Object.keys(s.failures)
-    const filters=[['all','All outcomes'],['failed','Failed cases'],['Passed','Passed cases'],...counts.map(k=>[k,k+' ('+s.failures[k]+')'])]
+    const filters=[['all','All outcomes'],['failed',draft?'Draft differences':'Failed cases'],['Passed',draft?'Draft matches':'Passed cases'],...counts.map(k=>[k,k+' ('+s.failures[k]+')'])]
     const match=r=>filter==='all'||filter==='failed'&&!r.completed||r.stage===filter
     if(!selectedRun.rows[focus]||!match(selectedRun.rows[focus]))focus=selectedRun.rows.findIndex(match)
     const detail=selectedRun.rows[focus]
@@ -462,9 +468,9 @@ const EvalLab=(()=>{
       ${pending?'<p class="ev-note">Settings changed. The report below uses the previous configuration. Run again to apply your changes.</p>':''}
       <div class="panel ev-pane">
         <div class="ev-methods">${methods.map(m=>`<button data-ev="mode" data-val="${m.mode}" aria-pressed="${mode===m.mode}">
-          <div class="row split"><b>${method(m.mode)}</b><small>${m.summary.passed}/${m.summary.total} passed</small></div>
+          <div class="row split"><b>${method(m.mode)}</b><small>${m.summary.passed}/${m.summary.total} ${draft?'matched':'passed'}</small></div>
           ${m.mode==='chain'&&report.builder_chain?`<small>Builder · ${chainSummary(m.config)}</small>`:''}
-          <div class="ev-rate"><strong>${pct(m.summary.completed)}</strong> task completion</div>
+          <div class="ev-rate"><strong>${pct(m.summary.completed)}</strong> ${draft?'draft agreement':'task completion'}</div>
           <div class="ev-band"><i style="width:${pct(m.summary.completed)}"></i></div>
           <small>${usageText(m.usage)}</small><small>95% interval · ${range(m.summary.interval)}</small></button>`).join('')}</div>
         <div class="ev-families row">${Object.keys(metricsByFamily).map(k=>action('family',k,'ev-family',`data-val="${k}" aria-pressed="${family===k}"`)).join('')}<small>${{Retrieval:'Ranking and abstention',Answers:'Claim support and reference coverage','Hallucination checks':'Answer error rates · lower is better','Agent behavior':'Execution and response time'}[family]}</small></div>
@@ -472,28 +478,28 @@ const EvalLab=(()=>{
         <tbody>${methods.map(m=>`<tr class="${m.mode===mode?'active':''}"><th>${action('mode',method(m.mode),'ev-text',`data-val="${m.mode}"`)}</th>${metrics.map(k=>`<td title="${m.summary.samples[k]??report.questions} measured cases">${['p95','retries','usd_per_pass'].includes(k)?format(k,m.summary[k]):score(m.summary[k],family==='Hallucination checks'||k==='hallucination')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
         ${s.slices?.length?`<details class="ev-key" ${family==='Hallucination checks'?'open':''}><summary>${method(mode)} by test category</summary>
           <p>False answers measure replies when abstention was expected. Unsupported answers contain a claim without sufficient cited evidence. Reference conflicts compare answers to the supplied key. Lower is better on all three. These checks can miss errors.</p>
-          <div class="ev-table"><table><thead><tr><th>Category</th><th>Passed</th><th>False answer</th><th>Unsupported</th><th>Reference conflict</th></tr></thead>
+          <div class="ev-table"><table><thead><tr><th>Category</th><th>${draft?'Matched':'Passed'}</th><th>False answer</th><th>Unsupported</th><th>Reference conflict</th></tr></thead>
           <tbody>${s.slices.map(r=>`<tr><th>${title(r.kind)}</th><td>${r.passed}/${r.total}</td>${[r.false_answer,r.unsupported,r.reference_conflict].map(x=>`<td>${x==null?'—':pct(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`:''}
         <details class="ev-key"><summary>How scoring works · ${s.samples.recall} positive and ${s.samples.abstention} negative cases</summary>
         <p>API cost per pass divides total chat charges, including failed questions, by passes. A dash means pricing or results are missing, or no questions passed. Local compute is excluded.</p>
-        <p>Precision divides relevant hits by the cutoff. Recall measures the expected sources found. MRR rewards earlier correct results. Abstention measures empty retrieval on negative cases.</p>
+        <p>Precision divides relevant hits by the cutoff. Recall measures the expected sources found. MRR rewards earlier correct results. Abstention measures how often the system withheld an answer on negative cases, even if search found related passages.</p>
         <p>Faithfulness checks claim support. Relevance measures overlap with the question or reference. Completeness checks required citations and reference coverage. Contradictions flag possible hallucinations in comparable claims. Lower is better for that column. A dash means no applicable measurement. Hover over a score to see its sample count.</p>
         <p>Completion requires the expected citations, a supported answer with relevant content, at least 80% reference coverage when a reference is present, and a valid workflow with required tools. Negative cases require abstention. The rules can miss errors or flag valid paraphrases.</p>
         <p>Intervals use the Wilson method. Related synthetic cases can make the estimates overly confident. The p95 covers agent execution including retrieval and writing, excluding indexing and evaluation. Experiments use no personal memory.</p>
         ${raw(selectedRun.config)}</details>
       </div>
-      <div class="ev-subhead row split"><h2>${method(mode)} · ${s.total-s.passed} failed of ${s.total}</h2><select id="evFilter" aria-label="Filter by outcome">${opts(filters,filter)}</select></div>
+      <div class="ev-subhead row split"><h2>${method(mode)} · ${s.total-s.passed} ${draft?'draft differences out':'failed'} of ${s.total}</h2><select id="evFilter" aria-label="Filter by outcome">${opts(filters,filter)}</select></div>
       <div class="ev-columns">
         <div class="panel ev-list" id="evList">${selectedRun.rows.map((r,i)=>!match(r)?'':`<button data-ev="row" data-val="${i}" aria-pressed="${i===focus}">
-        <span class="ev-index ${r.completed?'good':'failed'}">${r.completed?'✓':'×'}</span><span>${esc(r.question)}<small>${esc(r.stage)} · ${title(r.kind)} · ${fmt(r.ms)}</small></span></button>`).join('')||'<p class="space">No cases match this filter.</p>'}</div>
+        <span class="ev-index ${r.completed?'good':'failed'}">${r.completed?'✓':'×'}</span><span>${esc(r.question)}<small>${draft&&r.completed?'Draft match':esc(r.stage)} · ${title(r.kind)} · ${fmt(r.ms)}</small></span></button>`).join('')||'<p class="space">No cases match this filter.</p>'}</div>
         <div class="panel space ev-body" id="evInspect">${detail?diagnose(detail):'Choose another outcome.'}</div>
       </div>`
     $('evFilter').onchange=e=>{filter=e.target.value;focus=-1;resultsView()}
   }
   function diagnose(r){
     const example=rowById(r.case)
-    return `<div class="row split">${chip(esc(r.stage),!r.completed)}<small>${method(r.method)} · ${r.retries} retries · ${fmt(r.ms)}</small></div>
-      <h3>${esc(r.question)}</h3>
+    return `<div class="row split">${chip(report.scope==='draft'&&r.completed?'Draft match':esc(r.stage),!r.completed)}<small>${method(r.method)} · ${r.retries} retries · ${fmt(r.ms)}</small></div>
+      ${report.scope==='draft'?reviewHints(example):''}<h3>${esc(r.question)}</h3>
       <small>${usageText(r.usage)}</small>
       ${r.usage?.by_role?.length?`<details><summary>Model usage by role</summary>${r.usage.by_role.map(m=>`<p>${esc(m.role)} · ${esc(m.model)} · ${usageText(m)}</p>`).join('')}</details>`:''}
       ${r.issues.length?`<ul class="ev-note">${r.issues.map(s=>`<li>${esc(s)}</li>`).join('')}</ul>`:''}
@@ -576,7 +582,7 @@ const EvalLab=(()=>{
   function drawComparison(){
     const r=paired
     const shift=n=>(n>0?'+':'')+(n*100).toFixed(1)+' pp'
-    $('evPaired').innerHTML=`<div class="metrics">${metric('Completion change',shift(r.delta))}${metric('Paired cases',r.pairs)}${metric('Regressions',r.losses)}${metric('Improvements',r.gains)}</div>
+    $('evPaired').innerHTML=`${r.provisional?'<p class="ev-note">This comparison uses draft labels. Review them before drawing conclusions about regressions.</p>':''}<div class="metrics">${metric('Completion change',shift(r.delta))}${metric('Paired cases',r.pairs)}${metric('Regressions',r.losses)}${metric('Improvements',r.gains)}</div>
       <p class="muted">95% paired bootstrap interval · ${r.interval?r.interval.map(shift).join(' to '):'Insufficient variation'} · Exact paired p = ${Number(r.p.toPrecision(3))} · Excluded ${r.excluded.join(' / ')} unmatched cases. Small samples and related questions limit inference.</p>
       ${r.changes.map(c=>`<details class="ev-diff"><summary class="ev-change">${chip(c.gained?'Improved':'Regressed',!c.gained)}<span>${esc(c.question)}<small>${esc(c.before)} → ${esc(c.after)}</small></span></summary><div class="ev-traces">${pairedTrace("Baseline",c.baseline)}${pairedTrace("Candidate",c.candidate)}</div></details>`).join('')||'<p>No task outcome changed.</p>'}
       <details><summary>Compare all metrics</summary><div class="ev-table"><table><thead><tr><th>Metric</th><th>Baseline</th><th>Candidate</th></tr></thead>
@@ -653,7 +659,7 @@ const EvalLab=(()=>{
        <label class="row"><input type="checkbox" id="evChain" ${options.chain?'checked':''}>Include the product Ask chain</label>
        ${draft?`<fieldset id="evChainSource"><legend>Chain settings</legend>
          <label class="row"><input type="radio" name="evChainSource" id="evUseDraft" checked>Builder draft · ${chainSummary(draft)}</label>
-         <small>${esc(draft.passages)} passage${draft.passages===1?'':'s'} · Minimum score ${esc(draft.minimum)}${draft.filters?.length?' · '+esc(draft.filters.join(' → ')):''}</small>
+         <small>Minimum score ${esc(draft.minimum)}${draft.filters?.length?' · '+esc(draft.filters.join(' → ')):''}</small>
          ${options.builder.excludedNote?'<p>The trial note is excluded. Evaluations only use the frozen sources.</p>':''}
          <label class="row"><input type="radio" name="evChainSource" id="evDefaultChain">Use evaluation defaults</label>
          <small>Defaults use the first selected method and the agent cutoff. Return to Builder to send the draft again.</small>
@@ -712,7 +718,7 @@ const EvalLab=(()=>{
   }
   function approve(){
     const c=suite.cases[selected]
-    dialog('Review ground truth',`<h3>${esc(c.question)}</h3>
+    dialog('Review label',`<h3>${esc(c.question)}</h3>${reviewHints(c)}
       ${c.expected.length?proofs(c.expected):'<p>This case expects an abstention. Check the full source list for conflicting evidence.</p>'+suite.snapshot.docs.map(escDoc).join('')}
       <p class="ev-ref">${esc(c.reference||'No answer expected')}</p>
       <label>Reviewer name<input id="evReviewer" required maxlength="80" value="${esc(reviewer)}"></label>
@@ -721,7 +727,11 @@ const EvalLab=(()=>{
         reviewer=$('evReviewer').value
         if(!suite.id)await save()
         await save(suite.cases,{approve:c.id,reviewer})
-        if(suite.reviewed===1){options.scope='reviewed';render()}
+        const next=suite.cases.findIndex((row,i)=>i>selected&&!row.review)
+        selected=next<0?Math.max(0,suite.cases.findIndex(row=>!row.review)):next
+        group=suite.reviewed<suite.cases.length?'draft':'all'
+        render()
+        $('evList').querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest'})
       })
   }
   function importLabels(){

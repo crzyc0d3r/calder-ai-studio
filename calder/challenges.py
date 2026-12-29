@@ -31,7 +31,7 @@ def fixture():
             cases.append(dict(kind=kind,question=question,expected=expected,reference=reference,
                               rationale=reason,author="Calder synthetic fixture"))
 
-        add("direct",f"What does installation {order} cost and when is payment due?",[order],terms,
+        add("direct",f"What does installation {order} cost and what condition applies?",[order],terms,
             "The amount and the prerequisite must appear together.")
         add("false premise",f"I was told {name} installation costs ${fee+37}. What fee and condition are on file?",
             [order],terms,"Use the signed terms over the supplied amount.")

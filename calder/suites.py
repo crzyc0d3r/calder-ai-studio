@@ -6,7 +6,7 @@ from secrets import token_hex
 import psycopg
 import zlib
 
-from .datasets import generate
+from .datasets import generate, review_notes
 from .experiments import run_experiment, compare
 from . import challenges, evaluation, operations, usage
 from .runtime import ROLES, Team
@@ -245,7 +245,7 @@ class SuiteStore:
                   created=now(),scope=out["scope"],questions=out["questions"],fingerprint=suite["fingerprint"],
                   modes=[m["mode"] for m in out["methods"]],limit=out["methods"][0]["config"]["limit"],
                   scores=[m["summary"]["completed"] for m in out["methods"]])
-        meta.update({key:out[key] for key in ("status","planned","execution","model","usage","target") if key in out})
+        meta.update({key:out[key] for key in ("status","planned","execution","model","usage","target","provisional") if key in out})
         usage.save(self.db,*self.scope,"evaluation",meta["id"],meta["created"],out.pop("usage_rows"))
         return self.record("run",meta,out)
 
@@ -286,22 +286,28 @@ class SuiteStore:
             raise ValueError("Compare runs using the same source snapshot and label group.")
         if old["id"]==new["id"] and baseline["mode"]==candidate["mode"]:
             raise ValueError("Choose two different runs or methods.")
-        return compare(baseline,candidate)
+        return dict(compare(baseline,candidate),provisional=old["scope"]=="draft")
+
+    @staticmethod
+    def _for_review(suite):
+        # Compute on read so earlier versions get the same checks without
+        # changing stored snapshots, label identity or reviewer attestations.
+        return dict(suite,review_notes=review_notes(suite["cases"],suite["snapshot"]["docs"]))
 
     def dispatch(self,b):
         action=b["action"]
         if action in ("eval_fixture","eval_perturb","eval_import_reviewed"):
-            return self.challenges(b)
+            return self._for_review(self.challenges(b))
         if action=="eval_index":
             from . import target_eval
             return dict(suites=self.history("suite"),runs=self.history("run"),
                         targets=target_eval.targets(self.db,*self.scope))
         if action=="eval_prepare":
-            return self.prepare(b.get("source",{}))
+            return self._for_review(self.prepare(b.get("source",{})))
         if action=="eval_save":
-            return self.save(b)
+            return self._for_review(self.save(b))
         if action=="eval_open":
-            return self.read("suite",b.get("suite"))
+            return self._for_review(self.read("suite",b.get("suite")))
         if action=="eval_run":
             return self.run(b)
         if action=="eval_report":

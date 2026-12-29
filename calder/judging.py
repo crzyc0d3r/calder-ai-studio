@@ -10,6 +10,7 @@ import re
 from unicodedata import normalize
 
 from .evaluation import COUNT_WORDS, IGNORE, polarity
+from .evidence import answer_gaps
 
 _CITATION = re.compile(r"\[(\d{1,6})\]")
 _BOUNDARY = re.compile(r"(?<=[.!?])\s+|[\r\n]+")
@@ -24,6 +25,15 @@ _CONDITION = re.compile(r"\b(?:only if|only when|unless|provided that|conditiona
 _CLAUSE = re.compile(r"\s*(?:;|\b(?:and|but|while|whereas)\b)\s*", re.I)
 _DAYS = set("monday tuesday wednesday thursday friday saturday sunday".split())
 _CODE = re.compile(r"\b[A-Za-z]{1,8}-\d[\w-]*\b")
+_LOOKUP = re.compile(rf"^({_CODE.pattern})\s+(?:refers to|identifies|corresponds to|is the reference for)"
+                     r"\s+(.+?)\s*[.!?]?$", re.I)
+# Count each concept once across active and passive restatements. Deliberately
+# avoid general suffix stripping on names, codes and direction-sensitive verbs.
+_INFLECTIONS = {
+    form: base
+    for base in ("record", "document", "list", "register", "report", "track", "file", "archive")
+    for form in (base + "s", base + ("d" if base.endswith("e") else "ed"))
+}
 _ACTORS = {"pays","sells","supplies","ships","sends","charges","owes","books","advises",
            "hires","operates","owns","leases","permits","approves","receives","manages"}
 
@@ -36,7 +46,7 @@ def _word(raw):
     raw = COUNT_WORDS.get(raw, raw)
     digits = _NUMERIC.fullmatch(raw)
     if not digits:
-        return raw
+        return _INFLECTIONS.get(raw, raw)
     sign, integer, fraction, unit = digits.groups()
     fraction = (fraction or "").rstrip("0")
     return ("-" if sign == "-" else "") + (integer.lstrip("0") or "0") + (
@@ -67,6 +77,27 @@ def _sentences(text):
     return [_Text.read(s.strip()) for s in _BOUNDARY.split(text) if s.strip()]
 
 
+def _masked_value(question, reference):
+    """Use the requested value only when every quoted blank has the same exact solution."""
+    match = re.fullmatch(r'Which (?:value completes ["“]([^"”]+)["”]|'
+                         r'term links ["“]([^"”]+)["”] and ["“]([^"”]+)["”])\?', question, re.I)
+    if not match:
+        return None
+    prompts = [part for part in match.groups() if part]
+    if len(prompts) != len(reference):
+        return None
+    values = set()
+    for prompt, sentence in zip(prompts, reference):
+        if prompt.count("___") != 1:
+            return None
+        left, right = prompt.casefold().split("___")
+        text = sentence.raw.casefold().rstrip(".")
+        if not text.startswith(left) or not text.endswith(right) or len(text) <= len(left) + len(right):
+            return None
+        values.add(text[len(left):len(text)-len(right)])
+    return values.pop() if len(values) == 1 else None
+
+
 def _claims(answer):
     # A terminal citation can apply to a multi-sentence record. A citation
     # inside the line ends its own group, so references do not bleed across it.
@@ -86,6 +117,21 @@ def _nearest(claim, candidates):
                 len(claim.terms & text.terms), claim.words == text.words,
                 -len(text.terms - claim.terms))
     return max(candidates, key=rank, default=None)
+
+
+def _record_lookup(claim, evidence):
+    """An identifier can lead a restatement of a record without swapping actors."""
+    match = _LOOKUP.fullmatch(claim.raw)
+    if not match:
+        return False
+    code, subject = match.groups()
+    # Bind the entire named entry and its unique key within a single clause.
+    # Another subject in a neighboring clause may have a different assignment.
+    return any(_CODE.findall(clause.casefold()) == [code.casefold()]
+               and re.match(re.escape(subject) + r"\s+(?:is|was|are|were)\b", clause, re.I)
+               and re.search(r"\b(?:under|against|for|on|assigned to)\s+" + re.escape(code) + r"\b",
+                             clause, re.I)
+               for clause in _CLAUSE.split(evidence.raw))
 
 
 def _contradictions(claim, evidence):
@@ -131,7 +177,7 @@ def _contradictions(claim, evidence):
                 break
         if (len(shared) >= 3 and ordered[0] != original[0] and ordered[-1] != original[-1]
                 and (ordered[0] == original[-1] or ordered[-1] == original[0]
-                     or Counter(ordered) == Counter(original))):
+                     or Counter(ordered) == Counter(original)) and not _record_lookup(claim, evidence)):
             reasons.append("Possible reversal of participants")
     return reasons
 
@@ -145,12 +191,15 @@ def _judge_claim(claim, refs, docs, question, reference, expected):
     evidence = [(doc_id, _nearest(claim, sentences)) for doc_id, sentences in cited.values()]
     evidence = [(key, text) for key, text in evidence if text]
     best = _nearest(claim, [s for _,s in evidence])
-    coverage = _ratio(len(claim.terms & best.terms), len(claim.terms)) if best else None
+    coverage = None
     supporting = []
     for doc_id, passage in evidence:
         problems = _contradictions(claim, passage)
         conflicts.extend(problems)
-        ratio = _ratio(len(claim.terms & passage.terms), len(claim.terms))
+        ratio = (1.0 if _record_lookup(claim, passage)
+                 else _ratio(len(claim.terms & passage.terms), len(claim.terms)))
+        if passage is best:
+            coverage = ratio
         if ratio is not None and ratio >= .8 and not problems:
             supporting.append(doc_id)
     if best is None:
@@ -314,7 +363,17 @@ def judge(case, state):
                     issues.append("Generation lacks supported citations for " + ", ".join(sorted(missing - absent)))
             completeness = _ratio(len(expected & cited), len(expected))
             reference_terms = set().union(*(s.terms for s in reference))
-            if reference_terms:
+            value = _masked_value(question.raw, reference)
+            if value:
+                # A concise answer needs support from each source containing the
+                # missing value. Citing unrelated parts of both records is insufficient.
+                token = re.compile(r"(?<![\w-])" + re.escape(value) + r"(?![\w%-]|\.\d)", re.I)
+                matched = {key for c in claims if token.search(c["claim"]) and not c["reference_conflict"]
+                           for key in c["supporting"]}
+                completeness = _ratio(len(expected & matched), len(expected))
+                if expected - matched:
+                    issues.append("The missing value needs support from every expected source")
+            elif reference_terms:
                 answered = set().union(*(text.terms for (text,_), c in zip(pairs,claims)
                                          if c["supported"] and expected.intersection(c["supporting"])
                                          and not c["reference_conflict"]))
@@ -322,6 +381,11 @@ def judge(case, state):
                 completeness = min(completeness, recall)
                 if recall < .8:
                     issues.append("Answer omits part of the reference")
+            refs = {i for c in claims if c["supported"] for i in c["refs"]}
+            gaps = answer_gaps(question.raw, state.get("answer") or "", state.get("sources", []), refs)
+            if gaps:
+                issues.append("Answer does not address " + ", ".join(gaps))
+                completeness = 0.0
             completed = bool(execution_ok and not missing and faithfulness == 1 and
                              completeness >= .8 and relevance and not any(c["reference_conflict"] for c in claims))
     elif status == "abstained":

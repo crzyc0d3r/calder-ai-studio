@@ -1,10 +1,23 @@
-# Building a workflow
+# Make a workflow pause for approval
 
-[flow.py](../flow.py) runs synchronous Python functions in a named graph. Each run returns a checkpoint containing the graph name, current state, next waiting node (`cursor`) and the steps executed on this call (`trace`). A null cursor means execution has finished.
+[Home](../README.md) · [Quick start](../README.md#quick-start) · [All guides](../README.md#guides)
+
+**In Studio** · InvoiceIQ → Builder → Workflows
+
+A workflow defines what happens next. A small purchase can proceed immediately. A larger purchase needs a reviewer’s decision. This guide shows how to write that rule in Python using Calder’s [workflow engine](../flow.py).
+
+**Prefer the browser?** Build a [team workflow](../calder/teams.md) to route a request between specialists. To see why an answer cited a document, use the [trace viewer](viewer.md).
 
 ## Try a custom approval rule
 
-From the project root, open Python and try this example. A purchase of $50 or less proceeds automatically. A larger purchase pauses until a reviewer decides.
+From the project folder, run `python`. You need no database or model for this example. Enter the code after `>>>` or `...`, pressing Enter on a blank `...` line to end a definition. The unmarked lines show what Python should print.
+
+| Purchase | What happens |
+| --- | --- |
+| USD 50.00 | The workflow accepts it immediately. |
+| USD 75.00 | The workflow pauses at **Review**. A decision of `False` declines the purchase. |
+
+Amounts are in cents. The **state** holds the purchase details. An **event** carries the reviewer’s decision. A **checkpoint** holds everything the engine needs to resume the purchase later.
 
 ```pycon
 >>> import json
@@ -41,17 +54,28 @@ True
 
 ```
 
+**Change one thing.** Try `purchase.resume(json.loads(saved), {"approve": True})["state"]["status"]`. The result is `'accepted'`. This example only changes data in memory.
+
+## Read a checkpoint
+
+| Field | Meaning |
+| --- | --- |
+| `graph` | Which workflow version created this checkpoint |
+| `state` | Current values such as amount and approval |
+| `cursor` | The next step waiting for an event, or `None` when finished |
+| `trace` | Steps executed during this call. Resuming the example shows Review and Finish because Assess already ran. |
+
 ## Execution rules
 
-- A node receives a copy of the state and returns a dictionary. The engine updates top-level keys, replacing any nested values at those keys. Use string keys, finite numbers and JSON-native values for durable checkpoints.
-- List all possible exits after the node function. A branch with multiple exits needs a `choose` function that reads the updated state and returns one declared destination. Omit exits to finish.
-- A waiting node consumes one dictionary event. Another waiting node requires a fresh call to `resume`. Both entry points have a default budget of 32 executed steps per call. Pass `limit=` to bound loops.
-- Keep checkpoints on the trusted side of the application. Version the graph name when changing state shape. Enforce revision checks and replay protection around writes. A saved checkpoint can be resumed more than once.
+- **Steps.** A node is one Python function. It receives a copy of the state and returns a dictionary of changes. A change replaces the entire value at that key, including any nested data. Use string keys, finite numbers and values JSON can store.
+- **Branching.** Declare each possible next step after the node function. For multiple exits, `choose` reads the updated state and returns one declared destination. A node without exits ends the workflow.
+- **Waiting.** A waiting node consumes one dictionary event. Call `resume` again for the next wait. Both `start` and `resume` default to 32 executed steps per call. Pass `limit=` to bound loops.
+- **Saving.** Store checkpoints on the server and version the graph name when the state format changes. The engine allows the same checkpoint to be resumed twice. Before changing real records, check the current revision and guard against repeated submissions.
 
 ## How the products use it
 
-[workflows.py](../workflows.py) checks the current case, pauses for an action and checks the rules again. The product validates that action. Even a completed case has a waiting node so the sample can be reset.
+[workflows.py](../workflows.py) checks the case, waits for an action and checks the rules again. Each app validates its own actions. Even a completed case can wait for a demo reset.
 
-[research.py](../research.py) builds a separate [read-only chain](chains.md). It scores passages in parallel with checks on the current record. A matching passage provides an excerpt. When no source clears the filters, the chain abstains. Review the cited passage before relying on it. The decision log in [Observability → Traces](http://127.0.0.1:48850/lab/?view=observability&panel=traces&tab=checks) shows the checkpoint associated with each snapshot.
+A question follows a separate [read-only chain](chains.md) in [research.py](../research.py). It searches for passages while checking the current case. When the sources do not support an answer, the chain can decline to answer. In **Observability → Traces**, open **Decision log** to inspect the saved business checks.
 
-Run `python -B -m unittest test_graph` for the engine and available products. Run `python -B -m doctest docs/graph.md` to check the example.
+To verify this example, run `python -B -m doctest docs/graph.md`. Run `python -B -m unittest test_graph` to check the engine and available product workflows.
