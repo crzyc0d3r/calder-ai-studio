@@ -1,15 +1,18 @@
 """Bounded specialist agents over a shared, serializable case snapshot."""
 import json
 import re
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from contextvars import copy_context
 from copy import deepcopy
 from time import perf_counter_ns
 
 from . import evidence, providers
 from .evaluation import audit, tokens
 from .knowledge import KnowledgeGraph
-from .local import complete, assignments, ROLES as MODEL_ROLES
-from .retrieval import HybridIndex
+from .local import complete, assignments, InvalidModelReply, ROLES as MODEL_ROLES
+from .neural import RetrievalModelError
+from .retrieval import HybridIndex, concepts
 
 ROLES = {
     "plan": ("Coordinator", "Plan investigation"),
@@ -66,12 +69,23 @@ def strip_refs(text):
 
 def excerpts(question,sources):
     q = tokens(question)
+    topics = concepts(question)
     answer=[]
+    relevant=evidence.relevant_sources(question,sources)
     for rank,item in enumerate(sources,1):
+        if item not in relevant:
+            continue
         sentences=re.split(r"(?<=[.!?])\s+|\n+", item["text"].strip())
+        if len(sentences)>1:
+            sentences=[s for s in sentences if not evidence.subject_mismatch(question,s,sources)]
+            if not sentences:
+                continue
         compound=len(evidence.decompose(question))>1
         if item.get("kind")=="record":
-            sentence=item["text"]
+            # The current case remains available for inspection. Do not append
+            # every case fact to an answer about a specific document.
+            answer.extend(strip_refs(s)+f" [{rank}]" for s in sentences if topics & concepts(s))
+            continue
         elif compound:
             related=[s for s in sentences if q & tokens(s)]
             sentence=" ".join(related or sentences[:1])
@@ -91,26 +105,34 @@ _OPERATION={"recall":"memory.read","search":"documents.search",
 _ROLE={"schedule":"coordinator","write":"writer","review":"reviewer"}
 
 
-def _command(events,key):
+def _commands(events,key):
+    """The last completed coordinator turn is the pending work at this checkpoint."""
     if events and key in _OPERATION:
         for row in events[-1].get("calls",[]):
             if row["name"]=="model.schedule" and row.get("status")=="ok":
-                output=row["outputs"]
-                if output.get("tool")==key and output.get("tool_calls"):
-                    return output["tool_calls"][0]
-    return None
+                commands=row["outputs"].get("tool_calls")
+                if commands and commands[0]["function"]["name"]==key:
+                    return commands
+    return []
 
 
 def _tool_history(events):
-    """Rebuild completed request/return pairs, including after checkpoint restore."""
+    """Return one assistant message per complete turn, in the original request order."""
+    results={row["tool_call_id"]:row["tool_result"] for event in events for row in event.get("calls",[])
+             if row.get("tool_call_id") and row.get("tool_result") is not None}
     history=[]
     for event in events:
         for row in event.get("calls",[]):
-            if row.get("tool_call_id") and row.get("tool_result") is not None:
-                history.append(dict(role="assistant",content="",tool_calls=[row["invocation"]]))
-                history.append(dict(role="tool",tool_call_id=row["tool_call_id"],
-                                    name=row["invocation"]["function"]["name"],
-                                    content=json.dumps(row["tool_result"],ensure_ascii=False)))
+            if row["name"]!="model.schedule" or row.get("status")!="ok":
+                continue
+            commands=row["outputs"].get("tool_calls")
+            if not commands or not all(c["id"] in results for c in commands):
+                continue
+            history.append(dict(role="assistant",content="",tool_calls=commands))
+            for command in commands:
+                history.append(dict(role="tool",tool_call_id=command["id"],
+                                    name=command["function"]["name"],
+                                    content=json.dumps(results[command["id"]],ensure_ascii=False)))
     return history
 
 
@@ -151,10 +173,13 @@ class _Calls:
             yield row
         except ValueError as exc:
             # Raw provider and tool exceptions can contain credentials or request bodies.
-            message=("The model request failed or returned an invalid response." if kind=="model"
-                     else f"{name} rejected the request.")
-            if isinstance(exc, providers.CompletionLimit):
-                message=str(exc)
+            message=str(exc) if isinstance(exc,RetrievalModelError) else f"{name} rejected the request."
+            if kind=="model":
+                message=(str(exc) if isinstance(exc,(providers.CompletionLimit,providers.ProviderRejected,InvalidModelReply)) else
+                         "The model request failed. Check the server connection, model and API settings.")
+                # A rejected answer may already be in the trace. Keep only measured metadata.
+                row["outputs"]={k:v for k,v in row["outputs"].items()
+                                if k in ("usage","cost_usd","profile","model","finish_reason")}
             row.update(status="error",error=message)
             raise
         finally:
@@ -263,9 +288,12 @@ class Team:
             else:
                 value=self.inference(task,payload)
             if task=="schedule":
-                if value not in payload["allowed"]:
+                if self.inference is complete and isinstance(value,list):
+                    call["outputs"]["tools"]=value
+                elif value not in payload["allowed"]:
                     raise ValueError("Planner chose an unavailable tool.")
-                call["outputs"]["tool"]=value
+                else:
+                    call["outputs"]["tool"]=value
             elif task=="review":
                 call["outputs"]["review"]=value
             else:
@@ -277,6 +305,11 @@ class Team:
             return "stop"
         pending=s["remaining"]
         ready=[x for x in pending if x!="graph" or "search" not in pending]
+        # A recalled directive, prior method or source preference affects search.
+        # Keep explicit offline tool order intact. Native calls see only ready tools.
+        if (self.inference is complete and self._enabled(s,"coordinator") and s["memories"]
+                and "recall" in pending and "search" in ready):
+            ready.remove("search")
         if not ready:
             return "write" if s["hits"] else "stop"
         tool=ready[0]
@@ -284,8 +317,10 @@ class Team:
         if (first or len(ready)>1) and self._enabled(s,"coordinator"):
             tool=self._infer(s,"schedule",dict(question=s["question"],allowed=ready,
                  observations=[e["summary"] for e in s["events"]]+[latest]),calls)
-        pending.remove(tool)
-        return tool
+        selected=tool if isinstance(tool,list) else [tool]
+        for name in selected:
+            pending.remove(name)
+        return selected[0]
 
     def _retrieve(self,s,method,calls):
         c=s["config"]
@@ -343,7 +378,7 @@ class Team:
         if not sources:
             return ""
         if self._enabled(s,"writer"):
-            return self._infer(s,"write",dict(question=s["question"],
+            return self._infer(s,"write",dict(question=evidence.verification_question(s["question"]),
                 evidence=[dict(ref=i,text=r["text"]) for i,r in enumerate(sources,1)]),calls)
         return self._extract(s,calls)
 
@@ -454,7 +489,8 @@ class Team:
                 claims=[dict(index=i,text=claim["claim"],citations=claim["refs"])
                         for i,claim in enumerate(out["claims"],1)]
                 shown=[dict(ref=i,text=d["text"]) for i,d in enumerate(s["sources"],1)]
-                review=self._infer(s,"review",dict(question=s["question"],claims=claims,evidence=shown),calls)
+                review=self._infer(s,"review",dict(question=evidence.verification_question(s["question"]),
+                                                   claims=claims,evidence=shown),calls)
                 out=s["audit"]=deepcopy(out)
                 out["review"]=review
                 for i in review["unsupported"]:
@@ -487,34 +523,21 @@ class Team:
         else:
             raise ValueError("Unknown agent step.")
         calls.record_result(out)
-        if not next_key and s["status"]=="running":
-            next_key=self._delegate(s,summary,calls)
-            if (next_key=="stop" and c["mode"]=="auto" and s["method"]!="lexical"
-                    and not s.get("evidence",{}).get("trace",{}).get("missing")
-                    and not c.get("evidence",{}).get("advanced")):
-                next_key="retry"
         return out,summary,next_key
 
-    def advance(self,state,*,capture_errors=False):
-        if state["status"]!="running" or len(state["events"])>=14:
-            raise ValueError("No pending action or the step budget was reached.")
-        s=deepcopy(state)
-        step=str(len(s["events"])+1)
-        key=s["next"]
+    def _step(self,s,step,key,command,start,capture_errors):
         agent,label=ROLES[key]
-        # Reuse the original question, config, frozen documents and recalled notes.
-        # Store mutable state only. Including the event journal would grow recursively.
-        s.setdefault("_checkpoints",{})[step]=deepcopy({k:state[k] for k in (
-            "next","remaining","method","recall","flags","facts","hits","sources","answer","audit","duration",
-            "evidence") if k in state})
+        s["next"]=key
         inputs=dict(question=s["question"],assigned=agent,method=s["method"] or s["config"]["mode"],
                     pending=list(s["remaining"]),hits=[d["id"] for d in s["hits"]],
                     sources=[d["id"] for d in s["sources"]])
         if s["events"]:
-            inputs["from"]=s["events"][-1]["agent"]
-        if s["config"].get("model") and self.inference is complete and "models" not in s["config"]:
-            s["config"]["models"]=assignments({})
-        calls=_Calls(step,s["duration"],self.on_event,key,_command(s["events"],key))
+            previous=s["events"][-1]
+            first=int(previous.get("batch",len(s["events"])))
+            inputs["from"]=" + ".join(e["agent"] for e in s["events"][first-1:])
+        calls=_Calls(step,s["duration"],self.on_event,key,command)
+        if start is not None:
+            calls.offset=round(s["duration"]+(calls.clock-start)/1e6,4)
         calls.emit(dict(type="step_start",key=key,agent=agent,name=label))
         try:
             out,summary,next_key=self._perform(s,key,calls)
@@ -525,23 +548,101 @@ class Team:
             out=dict(error=summary)
             next_key=None
             s.update(status="failed",error=summary,answer="")
-        elapsed=calls.elapsed()
-        s["events"].append(dict(key=key,agent=agent,title=label,summary=summary,output=out,ms=elapsed,
-            start_ms=s["duration"],next=next_key,inputs=inputs,method=s["method"],calls=calls.rows,
-            status="error" if s["status"]=="failed" else "ok"))
-        s["duration"]=round(s["duration"]+elapsed,4)
+        event=dict(key=key,agent=agent,title=label,summary=summary,output=out,ms=calls.elapsed(),
+                   start_ms=calls.offset,next=next_key,inputs=inputs,method=s["method"],calls=calls.rows,
+                   status="error" if s["status"]=="failed" else "ok")
+        return event,calls
+
+    def _batch(self,s,commands,first,start,capture_errors):
+        """Only independent, read-only specialists share a turn. Commit after the join."""
+        def run(index,command):
+            key=command["function"]["name"]
+            # The journal, config and memory snapshot are read-only during a specialist step.
+            branch=dict(s,remaining=list(s["remaining"]),evidence=deepcopy(s["evidence"]))
+            event,calls=self._step(branch,str(first+index),key,command,start,capture_errors)
+            event["batch"]=first
+            return event,calls,branch
+
+        with ThreadPoolExecutor(max_workers=len(commands)) as pool:
+            # Propagate the request's owner, profile snapshot, budget and telemetry context.
+            futures=[pool.submit(copy_context().run,run,i,command) for i,command in enumerate(commands)]
+            results=[future.result() for future in futures]
+        failure=next((event for event,_,_ in results if event["status"]=="error"),None)
+        if failure:
+            s.update(status="failed",error=failure["summary"],answer="")
+        else:
+            for event,_,branch in results:
+                key=event["key"]
+                if key=="recall":
+                    s["recall"]=branch["recall"]
+                    if "search" in s["remaining"]:
+                        s["method"]=branch["method"]
+                elif key=="record":
+                    s.update(facts=branch["facts"],flags=branch["flags"])
+                else:  # Search and graph traversal cannot share a turn.
+                    s.update(hits=branch["hits"],evidence=branch["evidence"],
+                             method=branch["method"],remaining=branch["remaining"])
+        return [(event,calls) for event,calls,_ in results]
+
+    def advance(self,state,*,capture_errors=False):
+        """Execute one choice, including all native calls from a single coordinator turn."""
+        first=len(state["events"])+1
+        key=state["next"]
+        commands=_commands(state["events"],key)
+        if state["status"]!="running" or len(state["events"])+max(1,len(commands))>14:
+            raise ValueError("No pending action or the step budget was reached.")
+        s=deepcopy(state)
+        # One checkpoint per turn. Never replay a fraction of a native assistant message.
+        s.setdefault("_checkpoints",{})[str(first)]=deepcopy({k:state[k] for k in (
+            "next","remaining","method","recall","flags","facts","hits","sources","answer","audit","duration",
+            "evidence") if k in state})
+        if s["config"].get("model") and self.inference is complete and "models" not in s["config"]:
+            s["config"]["models"]=assignments({})
+        start=perf_counter_ns()
+        if len(commands)>1:
+            results=self._batch(s,commands,first,start,capture_errors)
+        else:
+            results=[self._step(s,str(first),key,commands[0] if commands else None,None,capture_errors)]
+        # Include every completed result in the next scheduling turn exactly once.
+        s["events"].extend(event for event,_ in results[:-1])
+        last,calls=results[-1]
+        next_key=last["next"]
+        if not next_key and s["status"]=="running":
+            try:
+                next_key=self._delegate(s,last["summary"],calls)
+            except ValueError:
+                if not capture_errors or not calls.rows or calls.rows[-1]["status"]!="error":
+                    raise
+                message=calls.rows[-1]["error"]
+                last.update(status="error",summary=message,output=dict(error=message))
+                s.update(status="failed",error=message,answer="")
+            if (next_key=="stop" and s["config"]["mode"]=="auto" and s["method"]!="lexical"
+                    and not s.get("evidence",{}).get("trace",{}).get("missing")
+                    and not s["config"].get("evidence",{}).get("advanced")):
+                next_key="retry"
+        s["events"].append(last)
+        # Charge wall time once. A follow-up coordinator request belongs to the joined turn.
+        s["duration"]=round(s["duration"]+(perf_counter_ns()-start)/1e6,4)
+        if len(results)==1 or calls.rows[-1]["name"]=="model.schedule":
+            last["ms"]=round(s["duration"]-last["start_ms"],4)
         s["next"]=next_key
         refs={int(n) for n in re.findall(r"\[(\d{1,6})\]",s["answer"])} if s["status"]=="answered" else set()
         s["evidence"]=evidence.receipt(s["hits"],s["sources"],refs,s["config"].get("evidence"),
                                        s.get("evidence",{}).get("trace",{}))
-        calls.emit(dict(type="step_end",key=key,agent=agent,name=label,summary=summary,
-                        ms=elapsed,status=s["events"][-1]["status"],next=next_key))
+        turn=_commands(s["events"],next_key)
+        for event,calls in results:
+            event["next"]=next_key
+            if len(turn)>1:
+                event["next_tools"]=[c["function"]["name"] for c in turn]
+            calls.emit(dict(type="step_end",key=event["key"],agent=event["agent"],name=event["title"],
+                            summary=event["summary"],ms=event["ms"],status=event["status"],next=next_key))
         return s
 
     def resume(self,state,step):
         """Restore the state immediately before a selected step, without replaying calls."""
         if type(step) is not int or not 1<=step<=len(state["events"]):
             raise ValueError("Choose a recorded step to rerun.")
+        step=state["events"][step-1].get("batch",step)
         result=self.start(state["question"],state["config"],state["memories"])
         result["resumed_at"]=step
         checkpoints=state.get("_checkpoints",{})
@@ -558,15 +659,20 @@ class Team:
         spans=[]
         for i,e in enumerate(state["events"],1):
             next_key=e["next"]
+            first=e.get("batch",i)
+            prior=state["events"][first-2] if first>1 else {}
+            parents=[str(n) for n in range(prior.get("batch",first-1),first)] if prior else []
             handoff=({"step":next_key,"from":e["agent"],"to":ROLES[next_key][0]}
-                     if next_key else None)
-            span=dict(id=str(i),name=e["title"],kind="agent",parents=[str(i-1)] if i>1 else [],
+                     if next_key and not e.get("next_tools") and "batch" not in e else None)
+            span=dict(id=str(i),name=e["title"],kind="agent",parents=parents,
                 key=e["key"],agent=e["agent"],summary=e["summary"],method=e.get("method"),
                 inputs=e.get("inputs",dict(question=state["question"],assigned=e["agent"])),
                 outputs=e["output"],next=next_key,handoff=handoff,attempts=1,start_ms=e["start_ms"],
                 ms=e["ms"],status=e.get("status","ok"),calls=e.get("calls",[]),
-                resumable=i==1 or str(i) in state.get("_checkpoints",{}),
+                resumable=i==1 or str(first) in state.get("_checkpoints",{}),
                 reused=i<state.get("resumed_at",1))
+            if "batch" in e:
+                span["batch"]=first
             if span["status"]=="error":
                 span["error"]=e["summary"]
             if e["key"] in ("retry","repair","audit"):

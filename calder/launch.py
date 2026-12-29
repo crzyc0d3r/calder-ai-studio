@@ -46,7 +46,7 @@ def _trace(info, version, config, spans):
 
 def _model_call(uid, parent, row, outputs):
     call = dict(id=uid, parents=[parent], kind="model", name=row["model"], attempts=1,
-                inputs=_pick(row, "profile", "model"), outputs=outputs, status=row["status"], ms=row["ms"])
+                inputs=_pick(row, "profile", "model", "policy"), outputs=outputs, status=row["status"], ms=row["ms"])
     if row["status"] == "error":
         call["error"] = "Model request failed."
     return call
@@ -62,7 +62,8 @@ def _graph_trace(info, run):
         node, out = nodes[uid], run["outputs"][uid]
         role = designer.supervisor.TOOLS[node["kind"]][0]
         outputs = _pick(out, "method", "tasks", "source", "models", "preferred", "facts", "revision",
-                        "ranked", "reasons", "answer", "cited", "status", "error")
+                        "ranked", "reasons", "answer", "cited", "status", "error",
+                        "strategy", "writer", "critic", "route", "agreed_refs")
         if "notes" in out:
             outputs["note_count"] = len(out["notes"])
         if "hits" in out:
@@ -92,7 +93,7 @@ def _graph_trace(info, run):
                         key=uid, agent=designer.supervisor.TOOLS[nodes[uid]["kind"]][0],
                         calls=[], resumable=False, summary=call.get("error") or row["status"])
             spans.append(call)
-    config = _pick(spec, "name", "limit", "minimum", "hops", "adaptive", "models", "evidence", "limits")
+    config = _pick(spec, "name", "limit", "minimum", "hops", "adaptive", "models", "reasoning", "evidence", "limits")
     return _trace(info, run["version"], config, spans)
 
 
@@ -221,7 +222,7 @@ def handle(lab, owner, body):
         revision = providers.revision()
         if body.get("profile_revision") != revision:
             raise ValueError("Refresh the model profiles before starting a run.")
-        remote = any(not p["local"] and p["id"] in target["profiles"] for p in providers.catalog())
+        remote = any(not p["local"] for p in target_eval.selected_profiles(target))
         if remote and body.get("allow_remote") is not True:
             raise ValueError("Confirm remote model use before starting this run.")
         request = dict(project=project, question=body.get("question"), spec=spec, source="project",

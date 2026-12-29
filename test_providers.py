@@ -39,6 +39,7 @@ class ProviderTests(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch.dict(os.environ, {
             "CALDER_MODEL": "gemma-4-example", "CALDER_OLLAMA_MODEL": "small",
+            "CALDER_CEREBRAS_MODELS": "",
             "CALDER_PROVIDERS_JSON": json.dumps([PROFILE]), "DEMO_KEY": "secret-example-key"
         }))
 
@@ -47,10 +48,27 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual([p["id"] for p in rows], ["lmstudio", "ollama", "demo"])
         self.assertEqual([p["local"] for p in rows], [True, True, False])
         for row in rows:
-            self.assertEqual(set(row), {"id","label","provider","model","local",
+            self.assertEqual(set(row)-{"primary","reasoning_default","reasoning_options","instance_id"}, {"id","label","provider","model","local","policy",
                                         "input_per_million","output_per_million"})
         for name in ("secret-example-key", "DEMO_KEY", "provider.invalid"):
             self.assertNotIn(name, json.dumps(rows))
+
+    @patch("calder.providers.HTTPConnection")
+    def test_binary_reasoning_metadata_uses_chat_effort_and_stays_editable_after_change(self,client):
+        from calder import operations, providers
+        owner=operations.Owner("test","test")
+        model=dict(id="lmstudio",model="any-server-model",reasoning_options=["none","on"])
+        with operations.bind(owner),patch("calder.lmstudio.chat_profiles",return_value=[model]):
+            identity=providers._identity(providers._selected("lmstudio"))
+            owner.model_preferences={identity:dict(providers.policy("lmstudio"),reasoning_effort="on")}
+            client.return_value.getresponse.return_value=Answer(stream(chunk(content="OK"))+b"data: [DONE]\n\n")
+            chat("lmstudio",MESSAGES)
+            self.assertEqual(json.loads(client.return_value.request.call_args.args[2])["reasoning_effort"],"medium")
+            model["reasoning_options"]=["none","low"]
+            self.assertIn("policy_error",providers.resolve("lmstudio"))
+            with self.assertRaisesRegex(ValueError,"supported reasoning"):
+                chat("lmstudio",MESSAGES)
+            self.assertEqual(client.return_value.request.call_count,1)
 
     def test_invalid_profiles_fail_closed_and_hide_values(self):
         for change in ({"id": "ollama"}, {"base_url": "https://secret-example-key@provider.invalid"},
@@ -64,6 +82,75 @@ class ProviderTests(unittest.TestCase):
                 with self.assertRaises(ValueError) as err:
                     catalog()
                 self.assertNotIn("secret-example-key", str(err.exception))
+
+    @patch("calder.providers.HTTPSConnection")
+    def test_cerebras_profiles_wire_format_and_owner_settings(self,client):
+        from calder import operations, providers, lmstudio
+        from calder.testing import workspace
+        db=self.enterContext(workspace())
+        owner=operations.Owner("operator",db)
+        other=operations.Owner("different",db)
+        os.environ.update(CALDER_CEREBRAS_MODELS="alpha, beta, alpha",CEREBRAS_API_KEY="",
+                          CALDER_CEREBRAS_INPUT_PER_MILLION="2",CALDER_CEREBRAS_OUTPUT_PER_MILLION="3")
+        models=[p for p in catalog() if p["provider"]=="Cerebras"]
+        self.assertEqual([p["model"] for p in models],["alpha","beta"])
+        key=models[0]["id"]
+        with self.assertRaisesRegex(ValueError,"API key"):
+            chat(key,MESSAGES)
+        client.assert_not_called()
+        os.environ["CEREBRAS_API_KEY"]="secret-for-fixture"
+        config=dict(reasoning_effort="high",parallel_tools="parallel",tool_choice="required",
+                    reasoning_tokens=900,writer_mode="quote")
+        body=dict(action="model_policy_save",project="atlas",profile=key,policy=config,
+                  profile_revision=providers.revision())
+        operations.handle(owner,body)
+        with self.assertRaisesRegex(ValueError,"changed"):
+            operations.handle(owner,body)
+        with self.assertRaises(ValueError):
+            operations.handle(other,dict(body,policy=dict(config,reasoning_tokens=True)))
+        lmstudio.attach(other)
+        with operations.bind(other):
+            self.assertEqual(providers.policy(key)["reasoning_effort"],"default")
+        same=operations.Owner("operator",db)
+        lmstudio.attach(same)
+        with operations.bind(same):
+            self.assertEqual({k:providers.policy(key)[k] for k in config},config)
+            self.assertEqual(providers.policy(models[1]["id"])["parallel_tools"],"auto")
+            client.return_value.getresponse.side_effect=[
+                Answer(stream(chunk(reasoning="private"),chunk(content="Confirmed"),
+                            {"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":3}})+b"data: [DONE]\n\n")
+                for _ in range(2)]
+            trace={}
+            result=chat(key,MESSAGES,tools=[dict(type="function",function=dict(name="search"))],trace=trace)
+            self.assertEqual(client.call_args.args[0],"api.cerebras.ai")
+            method,path,body,headers=client.return_value.request.call_args.args
+            self.assertEqual((method,path),("POST","/v1/chat/completions"))
+            self.assertEqual(headers["Authorization"],"Bearer secret-for-fixture")
+            request=json.loads(body)
+            self.assertEqual(request["model"],"alpha")
+            self.assertEqual(request["max_completion_tokens"],1540)
+            self.assertEqual(request["reasoning_effort"],"high")
+            self.assertTrue(request["parallel_tool_calls"])
+            self.assertEqual(request["tool_choice"],"required")
+            self.assertNotIn("stream_options",request)
+            self.assertNotIn("max_tokens",request)
+            self.assertAlmostEqual(result["cost_usd"],.000029)
+            for secret in ("secret-for-fixture","private","CEREBRAS_API_KEY"):
+                self.assertNotIn(secret,json.dumps([trace,result,catalog()]))
+            chat(key,MESSAGES)
+            plain=json.loads(client.return_value.request.call_args.args[2])
+            self.assertFalse({"tool_choice","parallel_tool_calls"}&plain.keys())
+
+    @patch("calder.providers.HTTPSConnection")
+    def test_provider_errors_never_include_body(self,client):
+        for code in (400,401,403,404,429,503):
+            response=client.return_value.getresponse.return_value
+            response.status=code
+            response.read.return_value=b"private provider detail"
+            with self.assertRaisesRegex(ValueError,"HTTP "+str(code)) as caught:
+                chat("demo",MESSAGES)
+            self.assertNotIn("private",str(caught.exception))
+            response.read.assert_not_called()
 
     @patch("calder.providers.HTTPSConnection")
     def test_no_request_to_browser_supplied_url_or_missing_key(self, client):
@@ -139,6 +226,8 @@ class ProviderTests(unittest.TestCase):
         request = trace["inputs"]["request"]
         self.assertEqual(request["tools"], tools)
         self.assertNotIn("reasoning_effort", request)
+        self.assertNotIn("parallel_tool_calls", request)
+        self.assertEqual(json.loads(client.return_value.request.call_args.args[2]), request)
         self.assertEqual(trace["outputs"]["finish_reason"], "tool_calls")
         self.assertEqual(result["content"], "")
         self.assertEqual(result["cost_usd"], 0)
@@ -196,10 +285,11 @@ class ProviderTests(unittest.TestCase):
             self.assertNotIn("private", json.dumps(events))
             self.assertTrue(client.return_value.close.called)
 
-    @patch("calder.lmstudio.reasoning_enabled", return_value=True)
+    @patch("calder.lmstudio.chat_profiles", return_value=[dict(id="lmstudio", model="local-model", reasoning_default=True, reasoning_options=[])])
     @patch("calder.providers.HTTPConnection")
     def test_reasoning_headroom_preserves_explicit_and_workflow_limits(self, client, _):
         from calder import supervisor
+        os.environ["CALDER_MODEL"] = "qwen/qwen4-35b-a3b"
         data = stream(chunk(reasoning_content="private"),chunk(content="Ready."),
                       {"choices":[{"delta":{},"finish_reason":"stop"}]})
         client.return_value.getresponse.side_effect = [Answer(data), Answer(data)]

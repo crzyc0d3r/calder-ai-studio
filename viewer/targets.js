@@ -44,11 +44,12 @@ globalThis.CalderTargets=(()=>{
     if(id&&!targets.some(t=>t.id===id))select.append(new Option('Unavailable version',id))
     select.value=id
   }
+  const bindings=(t,catalog)=>t.profiles.map(id=>CalderModels.resolveProfile(catalog.profiles,id))
   function summary(t,catalog){
     if(!t)return 'This version is unavailable. Choose another target.'
     if(t.live_reason)return t.live_reason
-    const assigned=t.profiles.map(id=>catalog.profiles.find(p=>p.id===id))
-    return labels[t.kind]+' · '+(assigned.length?assigned.map(m=>m?((m.local?'':'Remote · ')+m.provider+' · '+m.label):'Unavailable model').join(', '):'Offline')
+    const assigned=bindings(t,catalog)
+    return labels[t.kind]+' · '+(assigned.length?assigned.map(m=>m?CalderModels.profileName(m):'Unavailable model').join(', '):'Offline')
   }
   async function api(project,action,params={}){
     const response=await fetch('/lab/api/launch',{method:'POST',headers:{'Content-Type':'application/json'},
@@ -59,7 +60,7 @@ globalThis.CalderTargets=(()=>{
   }
   function confirmRun(t,catalog){
     if(!t||t.live_reason)throw Error(summary(t,catalog))
-    const assigned=t.profiles.map(id=>catalog.profiles.find(p=>p.id===id))
+    const assigned=bindings(t,catalog)
     if(assigned.some(p=>!p))throw Error('A model is no longer available. Refresh the page.')
     const outside=assigned.filter(CalderModels.needsConfirmation)
     return !outside.length||confirm('Send the question and selected records to '+outside.map(p=>p.provider+' ('+p.label+')').join(', ')+'? Usage may incur charges.')
@@ -67,7 +68,7 @@ globalThis.CalderTargets=(()=>{
   async function run(project,t,catalog,question,progress){
     const target=t.id
     let row=await api(project,'run',{target,question,profile_revision:catalog.profile_revision,
-      allow_remote:t.profiles.some(id=>catalog.profiles.some(p=>p.id===id&&!p.local))})
+      allow_remote:bindings(t,catalog).some(p=>p&&!p.local)})
     while(row.status==='running'){
       progress(row)
       await new Promise(resolve=>setTimeout(resolve,750))

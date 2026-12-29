@@ -105,10 +105,13 @@ def handle(lab,owner,body,send=lambda _:None,*,origin=None):
         operations.guard(owner,{"action":"run","project":project})
         if body.get("profile_revision")!=providers.revision():
             raise ValueError("Refresh Studio before running a workflow.")
-        available={p["id"] for p in providers.catalog()}
-        if any(p and p not in available for p in spec["models"].values()):
+        profiles=supervisor.profile_ids(spec)
+        selected=[providers.resolve(p) for p in profiles]
+        if any(not p for p in selected):
             raise ValueError("Select a configured profile.")
-        if any(spec["models"].values()) or any(spec["evidence"][k] for k in ("neural","cross_encoder","hyde")):
+        if any(not p["local"] and not p.get("trusted_lan") for p in selected) and body.get("allow_remote") is not True:
+            raise ValueError("Confirm remote model use before running this workflow.")
+        if profiles or any(spec["evidence"][k] for k in ("neural","cross_encoder","hyde")):
             operations.require(owner,"model")
         parent=body.get("parent")
         q=body.get("question")
@@ -146,10 +149,10 @@ def handle(lab,owner,body,send=lambda _:None,*,origin=None):
             db.commit()  # Do not retain a write lock while waiting for inference.
         if not body.get("restart"):
             working.pop("routing",None)
+            working["latency"]=usage.route_latency(db,owner,project,spec)
             if spec["adaptive"] and "memory" not in getattr(owner,"denied",()):
                 working["routing"]=adaptive_routes(db,owner,project,spec["models"])
-        local_ids={p["id"] for p in providers.catalog() if p["local"]}
-        if any(v not in local_ids for v in working.get("routing",{}).values()):
+        if any(not (providers.resolve(v) or {}).get("local") for v in working.get("routing",{}).values()):
             raise ValueError("A local route changed. Start a new run.")
         result=supervisor.run(q,case,spec,working,send,parent=archive,restart=body.get("restart"))
         created=recall.now()

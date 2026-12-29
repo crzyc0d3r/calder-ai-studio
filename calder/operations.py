@@ -690,6 +690,12 @@ def handle(owner,body):
     if action in ("lmstudio_test", "lmstudio_save", "lmstudio_reset"):
         from . import lmstudio
         return lmstudio.configure(owner,body)
+    if action == "model_profile_test":
+        from . import providers
+        return providers.test_profile(owner,body)
+    if action in ("model_policy_save","model_profile_save","model_profile_remove","model_discovery_save"):
+        from . import providers
+        return providers.configure(owner,body)
     with storage.connect(owner.database, owner=owner) as db:
         if action=="status":
             return dict(user=dict(name=owner.name,org=owner.org,role=owner.role,secure=bool(owner.accounts),

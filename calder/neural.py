@@ -1,4 +1,4 @@
-"""Opt-in local inference for retrieval. No URL, credentials or model from the client."""
+"""Opt-in retrieval with server-configured models and destinations."""
 from http.client import HTTPConnection, HTTPSConnection, HTTPException
 from ipaddress import ip_address
 import json
@@ -6,7 +6,11 @@ import math
 import os
 from urllib.parse import urlsplit
 
-from . import lmstudio, providers
+from . import lmstudio, providers, storage
+
+
+class RetrievalModelError(ValueError):
+    """A safe, provider-independent retrieval error for persisted run reports."""
 
 
 def _reranker():
@@ -27,11 +31,15 @@ def _reranker():
 
 
 def capabilities():
-    reranker = os.environ.get("CALDER_RERANK_MODEL", "").strip()
+    reranker = storage._get("CALDER_RERANK_MODEL", "").strip()
     chat, embedder = lmstudio.models()
     configured = _reranker() or (reranker == "nomic-pairs" and embedder)
+    connection = lmstudio.current()
+    # HyDE runs during retrieval, even when the answer writer is offline.
+    # A private chat connection alone does not authorize network retrieval.
+    allow_hyde = connection.local or (connection.network_embeddings and lmstudio.trusted_lan())
     return dict(neural=embedder,
-                hyde=chat if lmstudio.current().local else "",
+                hyde=chat if allow_hyde else "",
                 cross_encoder=reranker if configured else "")
 
 
@@ -57,8 +65,11 @@ def _dispatch(url, body, task):
         if not isinstance(data, dict):
             raise ValueError()
         return data
+    except TimeoutError:
+        raise RetrievalModelError(f"The {task} request timed out after 60 seconds. "
+                                  "Check model loading and other jobs on the model server.") from None
     except (ValueError, HTTPException, OSError, RecursionError, OverflowError):
-        raise ValueError(f"Model request for {task} failed. Check the model ID and server.") from None
+        raise RetrievalModelError(f"Model request for {task} failed. Check the model ID and server.") from None
     finally:
         connection.close()
 
@@ -118,10 +129,15 @@ def rerank(question, passages, model):
 
 def hypothesis(question, model_call):
     """Generate search text from the question alone. Never return it as a source."""
-    profile = next((p for p in providers.catalog() if p["id"] == "lmstudio" and p["local"]
-                    and p["model"] == capabilities()["hyde"]), None)
+    model = capabilities()["hyde"]
+    primary = lmstudio.primary_id()
+    if not primary and lmstudio.chat_profiles():
+        raise ValueError("Choose a primary chat model in Settings → Models to use HyDE.")
+    profile = next((p for p in providers.catalog() if p["id"] == primary
+                    and p["model"] == model and (p["local"] or p.get("trusted_lan"))), None)
     if not profile:
-        raise ValueError("HyDE requires CALDER_MODEL on a local LM Studio server.")
+        raise ValueError("HyDE needs a local LM Studio chat model or a trusted private server "
+                         "with network retrieval enabled in Settings → Models.")
     request = dict(profile=profile["id"], model=profile["model"],
                    max_tokens=providers.completion_limit(profile["id"],128),
                    messages=[dict(role="system", content=(
@@ -135,5 +151,5 @@ def hypothesis(question, model_call):
 
     result = model_call("model.hyde", generate, request, kind="model") if model_call else generate(request)
     if result.get("tool_calls") or not result.get("content", "").strip():
-        raise ValueError("The local model did not provide a hypothetical search passage.")
+        raise ValueError("The model did not provide a hypothetical search passage.")
     return result["content"].strip()[:640]

@@ -231,7 +231,7 @@ globalThis.CalderTeams=(()=>{
     }
     function agentEditor(){
       return `<div class="ctTwo"><section class="ctForm">
-        ${select('Writer','ctProfile',[['','Offline · extract passages'],...index.profiles.map(p=>[p.id,p.label+(p.local?' · local':' · remote')])],a.model)}
+        ${select('Writer','ctProfile',[['','Offline · extract passages'],...index.profiles.map(p=>[p.id,CalderModels.profileChoice(p)])],a.model)}
         ${input('Temperature','ctTemp',a.temperature,'type="number" min="0" max="1" step=".1"')}
         ${field('Responsibilities','ctRole',a.role,320)}
         ${input('Delegation keywords','ctKeywords',a.keywords,'maxlength="320"')}
@@ -259,7 +259,7 @@ globalThis.CalderTeams=(()=>{
           ${pane==='tools'?toolEditor():pane==='prompts'?promptEditor():agentEditor()}
         </div>
       </div>`)
-      if(a.model&&$('#ctProfile')&&!$('#ctProfile').value)$('#ctProfile').add(new Option('Unavailable · '+a.model,a.model,true,true))
+      if(a.model&&$('#ctProfile')&&!$('#ctProfile').value)$('#ctProfile').add(new Option(CalderDesigner.modelName(index.profiles,a.model),a.model,true,true))
       updateTarget()
       CalderDesigner.editing(pane,aid)
     }
@@ -536,7 +536,7 @@ globalThis.CalderTeams=(()=>{
           }
         }
         collect(flow)
-        const remote=index.profiles.filter(p=>!p.local&&assigned.has(p.id))
+        const remote=[...assigned].map(id=>CalderModels.resolveProfile(index.profiles,id)).filter(p=>p&&!p.local)
         if(remote.some(CalderModels.needsConfirmation)&&
           !confirm('This workflow can send your question and source excerpts to remote model providers. Allow for this run?'))return
         const allow_remote=remote.length>0

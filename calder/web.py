@@ -56,6 +56,15 @@ def serve(handler,lab,read=None):
         catalog=bridge.catalog(lab)
         user=handler.user
         catalog["lmstudio"]=lmstudio.public_settings(user)
+        if catalog["lmstudio"] is not None:
+            from . import model_profiles
+            catalog["lmstudio"]["settings_revision"]=providers.settings_revision(user)
+            catalog["lmstudio"]["credentials"]=model_profiles.credentials()
+            for profile in catalog["profiles"]:
+                if profile["id"] in getattr(user,"manual_profiles",{}):
+                    profile["definition"]=user.manual_profiles[profile["id"]]
+                    if profile["definition"].get("credential") == "@session":
+                        profile["key_ready"]=bool(model_profiles.session_key(user,profile["id"],profile["definition"]))
         catalog.update(evidence=evidence.capabilities(),rollout=designer.connected(lab,user),
                        connector=operations.connector_kind() if operations.allow(user,"connector") else "",
                        connector_revision=operations.connector_revision(),

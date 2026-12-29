@@ -4,7 +4,8 @@ from datetime import timezone
 from decimal import Decimal
 
 
-_ROLES={"model.hyde":"hyde","model.schedule":"coordinator","model.write":"writer","model.review":"reviewer"}
+_ROLES={"model.hyde":"hyde","model.schedule":"coordinator","model.write":"writer",
+        "model.review":"reviewer","model.critique":"critic"}
 
 
 def measured(spans, *, default_role="chain"):
@@ -61,6 +62,17 @@ def save(db,owner,project,engine,key,created,rows,*,first=0):
             VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",[
             (owner,project,engine,key,created,i,r["role"],r["profile"],r["model"],r["prompt"],
              r["completion"],r["total"],r["cost_usd"],r["status"],r["ms"]) for i,r in enumerate(rows,first)])
+
+
+def route_latency(db,owner,project,spec):
+    """Use successful, matching model calls from this project only."""
+    from . import providers
+    mode=spec["reasoning"]
+    if mode["strategy"]!="route" or mode["route"]!="latency":
+        return {}
+    measured=db.execute("""SELECT profile,model,AVG(ms) FROM calder_usage
+        WHERE owner=%s AND project=%s AND status='ok' AND ms>0 GROUP BY profile,model""",(owner,project))
+    return {key:float(ms) for key,model,ms in measured if (providers.resolve(key) or {}).get("model")==model}
 
 
 def history(db, owner, project):

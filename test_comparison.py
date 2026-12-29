@@ -199,7 +199,9 @@ class ComparisonTests(unittest.TestCase):
         other["rows"][0].update(completed=0,stage="Citation",citations=[])
         report=compare(base,other)
         change,=report["changes"]
-        self.assertEqual(change["baseline"]["citations"],["case:live","H"])
+        self.assertEqual(change["baseline"]["citations"],["H"])
+        self.assertEqual(base["rows"][0]["offered"],["case:live","H"])
+        self.assertEqual(base["rows"][0]["answer"],TEXT+" [2]")
         self.assertEqual(change["candidate"]["citations"],[])
         self.assertTrue(change["baseline"]["steps"])
         self.assertAlmostEqual(report["after"]["usd_per_pass"],.04)

@@ -12,7 +12,7 @@ def catalog(owner):
     if not operations.allow(owner, "model") or operations.restricted(owner, "revenueguard"):
         return []
     profiles = providers.catalog()
-    first = next((p["id"] for p in profiles if p["local"]), None)
+    first = providers.default_local()
     return [dict(id=p["id"], label=f'{p["provider"]} · {p["label"]}',
                  remote=not p["local"], selected=p["id"] == first) for p in profiles]
 
@@ -147,7 +147,7 @@ class Analyst:
         operations.require_product(owner, "revenueguard")
         operations.require(owner, "model")
         self.revision = providers.revision()
-        profile = next((p for p in providers.catalog() if p["id"] == model), None)
+        profile = providers.resolve(model)
         if not profile:
             raise ValueError("Choose an available model or explicitly select rules only.")
         if not profile["local"] and confirm_remote is not True:
@@ -174,7 +174,8 @@ class Analyst:
         token = supervisor.current_budget.set(self.budget)
         try:
             with operations.bind(self.owner):
-                reply = providers.chat(self.profile["id"], messages, trace=trace, max_tokens=4096,
+                reply = providers.chat(self.profile["id"], messages, trace=trace,
+                                       max_tokens=providers.completion_limit(self.profile["id"],4096),
                                        response_format=local._format(role, schema))
             if reply.get("tool_calls") or trace.get("outputs", {}).get("finish_reason") not in (None, "stop"):
                 raise InvalidResponse("The model did not return a complete read-only review.")

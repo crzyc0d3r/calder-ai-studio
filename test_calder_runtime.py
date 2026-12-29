@@ -50,7 +50,7 @@ class TeamTests(unittest.TestCase):
                 self.assertTrue(state["audit"]["passed"])
                 self.assertEqual(state["flags"], ["Seal"])
                 self.assertEqual(state["sources"][0]["id"], "case:live")
-                self.assertIn(FACTS + " [1]", state["answer"])
+                self.assertNotIn(FACTS, state["answer"])
                 if method == "graph":
                     self.assertLess(steps(state).index("search"), steps(state).index("graph"))
                     paths = next(event["output"]["paths"] for event in state["events"]
@@ -212,7 +212,8 @@ class TeamTests(unittest.TestCase):
     def test_invalid_planner_and_missing_model_are_rejected(self):
         with self.assertRaises(ValueError):
             self.team.start("Return requests", {"model": True})
-        for choice in ("graph", "undeclared", "write"):
+        # A custom adapter cannot fabricate a parallel turn without native call IDs.
+        for choice in ("graph", "undeclared", "write", ["search", "record"]):
             with self.subTest(choice=choice), self.assertRaises(ValueError):
                 Team(DOCS, inference=lambda task, payload: choice).run("Return requests", {"model": True})
 

@@ -117,6 +117,128 @@ _DETAILS = {
 }
 
 
+_AMOUNT = re.compile(r"(?:[$€£]|\b(?:USD|EUR|GBP)\b)\s*\d+(?:,\d{3})*(?:\.\d+)?"
+                     r"|\b\d+(?:,\d{3})*(?:\.\d+)?\s*(?:dollars?|euros?|USD|EUR|GBP)\b", re.I)
+_PRICE = re.compile(r"\b(?:fees?|charges?|pricing|prices?|costs?|how much)\b", re.I)
+_REPORTED = re.compile(r"\b(?:told|heard|thought|quoted|believe|claims?|supposedly|allegedly)\b", re.I)
+_TERMS = re.compile(r"\b(?:if|after|before|when|unless|requires?|subject to|upon|once|provided that)\b", re.I)
+_GENERIC = set(("actual recorded current correct compare both verify confirm file reported "
+                "told heard thought quoted believe claim claims supposedly allegedly "
+                "cost costs fee fees price prices charge charges condition conditions "
+                "installation installations payment delivery service order invoice contract "
+                "customer company work refund refunds terms usd eur gbp").split())
+
+
+def verification_question(question):
+    """Keep the original question for display and scoring. Don't prime the writer with hearsay."""
+    cue = _REPORTED.search(question)
+    if not cue or not _PRICE.search(question):
+        return question
+    amount = _AMOUNT.search(question, cue.end())
+    # Preserve yes/no checks, comparisons, and monetary filters. Those requests
+    # need the supplied number to remain answerable.
+    if (not amount or not re.search(r"\b(?:what|how much|which)\b", question[amount.end():], re.I)
+            or re.search(r"\b(?:under|over|below|above|between|than|least|most|up to)\s*$",
+                         question[:amount.start()], re.I)):
+        return question
+    return question[:amount.start()] + "an unverified amount" + question[amount.end():]
+
+
+def _names(text):
+    return {word.casefold() for word in re.findall(r"\b[A-Z][\w-]*\b", text)}
+
+
+def _record_names(doc):
+    """A capitalized subject repeated in the heading and body is stronger than a title alone."""
+    return _names(CODE.sub("", doc["text"])) & _names(doc.get("title", "")) - _GENERIC
+
+
+def _subject_names(question, sources):
+    """Identify subjects independently of suggested numbers and retrieval rank."""
+    text = _NAMED.sub("", CODE.sub("", question))
+    words = tokens(text) - _GENERIC
+    if _PRICE.search(question):
+        explicit = words & _names(text)
+        if explicit:
+            return explicit
+    return {name for doc in sources for name in _record_names(doc) if name in words}
+
+
+def _named(doc, names):
+    return bool(names & tokens(doc.get("title", "") + " " + doc["text"]))
+
+
+def _price_bounds(question, doc, names):
+    """Separate neighboring priced records without changing parent offsets or citation IDs."""
+    text = doc["text"]
+    full = (0, len(text))
+    if not names or not _PRICE.search(question):
+        return full
+    prices = [(a, b) for a, b in _sentences(text) if _AMOUNT.search(text[a:b])]
+    matching = [(a, b) for a, b in prices if names & tokens(text[a:b])]
+    if not matching or len(matching) == len(prices):
+        return full
+    # A separate sentence may give a deposit, exception or prerequisite for
+    # the same job. Split only at another record with an ID or parallel topic.
+    topic = concepts(question) - concepts(" ".join(names))
+    lo, hi = full
+    for a, b in prices:
+        line = text[a:b]
+        if (a, b) in matching or not (references(line) or (_names(line) and topic & concepts(line))):
+            continue
+        if b <= matching[0][0]:
+            lo = matching[0][0]
+        if a >= matching[-1][1]:
+            hi = len(text[:a].rstrip())
+            break
+    return lo, hi
+
+
+def subject_mismatch(question, claim, sources):
+    """Reject a different priced record, even in an otherwise exact quote."""
+    if not _PRICE.search(question):
+        return False
+    names = _subject_names(question, sources)
+    if not names:
+        return False
+    eligible = relevant_sources(question, sources)
+    other = [doc for doc in sources if doc not in eligible]
+    matched = []
+    for doc in eligible:
+        if not _named(doc, names):
+            continue
+        lo, hi = _price_bounds(question, doc, names)
+        text = doc["text"]
+        matched.append(dict(doc, text=text[lo:hi]))
+        if lo or hi < len(text):
+            other.append(dict(text=text[:lo] + "\n" + text[hi:]))
+    other_refs = {ref for doc in other for ref in _refs(doc)}
+    target_refs = {ref for doc in matched for ref in _refs(doc)}
+    if references(claim) & (other_refs - target_refs):
+        return True
+    amounts = set(_AMOUNT.findall(claim))
+    if not amounts:
+        return False
+    competing = {a for doc in other for a in _AMOUNT.findall(doc["text"])}
+    supported = {a for doc in matched for a in _AMOUNT.findall(doc["text"])}
+    if amounts & (competing - supported):
+        return True
+    if not names & tokens(claim):
+        if any(doc["text"].strip() in claim for doc in other):
+            return True
+        # An answer can omit the name, but cannot replace the named subject
+        # of the same quoted sentence with a different one.
+        lead = re.match(r"^([A-Z][\w-]*)\s+(\w+)", claim)
+        if lead and lead[1].casefold() in tokens(claim):
+            for doc in matched:
+                for line in _BOUNDARY.split(doc["text"]):
+                    words = line.casefold().split()
+                    if (len(words) > 1 and words[0] in names and words[1] == lead[2].casefold()
+                            and lead[1].casefold() not in tokens(line)):
+                        return True
+    return False
+
+
 def _fields(question):
     fields = [m[1]+m[2] for m in _FIELD.finditer(question)]+[m[1] for m in _TYPED.finditer(question)]
     details = [key for key, (cue, _, _) in _DETAILS.items() if re.search(cue, question, re.I)]
@@ -191,8 +313,15 @@ def decompose(question):
 def guard(question, hits, limit=3):
     """Require exact anchors before expansion, after filtering and before answering."""
     requested = references(question)
-    parts = decompose(question)[1:]
+    verified = verification_question(question)
+    parts = decompose(verified)[1:]
     fields = _fields(question)
+    if verified != question:
+        # Do this before truncation, even with a one-passage budget. Keep the
+        # other candidates in the retrieval trace when space permits.
+        names = _subject_names(question, hits)
+        if names:
+            hits = sorted(hits, key=lambda doc: (not _named(doc, names), not _AMOUNT.search(doc["text"])))
     if not requested and not parts and not fields:
         return hits[:limit]
     if missing(question, hits):
@@ -263,9 +392,10 @@ def _parts(docs):
 
 def _passage(question, doc, *, budget, compress):
     text = doc["text"]
-    if len(text) <= budget and not compress:
-        return dict(doc, start=0, end=len(text))
-    spans = list(_sentences(text))
+    lo, hi = _price_bounds(question, doc, _subject_names(question, [doc]))
+    if hi - lo <= budget and not compress:
+        return dict(doc, text=text[lo:hi], start=lo, end=hi)
+    spans = [(a, b) for a, b in _sentences(text) if lo <= a and b <= hi]
     q = tokens(question)
     wanted = references(question)
     child = doc.get("child", {})
@@ -293,13 +423,53 @@ def _passage(question, doc, *, budget, compress):
     return dict(doc, text=text[start:end], start=start, end=end)
 
 
+def relevant_sources(question, sources):
+    """Keep original objects so repairs can retain the writer's citation numbers."""
+    names = _subject_names(question, sources)
+    if not names:
+        return sources
+    verified = verification_question(question)
+    disputed = verified != question
+    pricing = _PRICE.search(question)
+    topics = concepts(verified) - concepts(" ".join(names))
+    # Compare like records. Shared headings with different subjects are
+    # especially common for contracts, invoices and policy authorizations.
+    headings = {frozenset(tokens(doc.get("title", "")) - names)
+                for doc in sources if _named(doc, names)}
+    def competitor(doc):
+        title = tokens(doc.get("title", ""))
+        return any(key and key < title for key in headings)
+
+    def on_topic(doc):
+        return bool(topics & concepts(doc["text"]) or (pricing and _AMOUNT.search(doc["text"])))
+
+    focused = any(_named(doc, names) and on_topic(doc) for doc in sources)
+    selected = []
+    for doc in sources:
+        named = _named(doc, names)
+        competing_price = pricing and _AMOUNT.search(doc["text"]) and (disputed or _record_names(doc))
+        if not named and (competitor(doc) or competing_price):
+            continue
+        if focused and named and _refs(doc) and not pricing and _AMOUNT.search(doc["text"]):
+            # A priced order and a policy can both mention approval. Only
+            # keep the order when the question also addresses its subject.
+            if not (topics & concepts(doc.get("title", "")) or references(question) & _refs(doc)):
+                continue
+        needs_topic = disputed or (focused and named and _refs(doc))
+        if needs_topic and not on_topic(doc) and not (pricing and _TERMS.search(doc["text"])):
+            continue
+        selected.append(doc)
+    return selected
+
+
 def select(question, hits, *, options=None, facts=""):
     """Budget source text by characters, keeping complete statements and numbering stable."""
     settings = options_checked(options)
     remaining = settings["budget"]
     chosen = []
+    hits = relevant_sources(question, hits)
     # Always reserve room for actual sources. Facts alone cannot clear the evidence gate.
-    if facts and hits and len(facts) <= min(2400, remaining // 2):
+    if facts and hits and len(facts) <= min(2400, remaining // 2) and verification_question(question) == question:
         chosen.append(dict(id="case:live", title="Current case", text=facts, kind="record"))
         remaining -= len(facts)
     for i, doc in enumerate(hits):
@@ -326,7 +496,7 @@ def uncovered(question, docs, refs):
     sources = [(i, d) for i, d in enumerate(docs, 1) if d["id"] != "case:live"]
     cited = [d for i, d in sources if i in refs]
     gaps = missing(question, cited)
-    for part in decompose(question)[1:]:
+    for part in decompose(verification_question(question))[1:]:
         terms = tokens(part)
         overlap = [(i, len(terms & tokens(d["text"]))) for i, d in sources]
         peak = max((n for _, n in overlap), default=0)
@@ -339,6 +509,16 @@ def answer_gaps(question, answer, sources, refs):
     """Check the actual response, including repaired excerpts, independently of any answer key."""
     gaps = uncovered(question, sources, refs)
     plain = re.sub(r"\[\d{1,6}\]", "", answer).strip()
+    if _PRICE.search(question):
+        eligible = relevant_sources(question, sources)
+        if (any(subject_mismatch(question, line, sources) for line in _BOUNDARY.split(plain))
+                or any(i in refs and doc not in eligible for i, doc in enumerate(sources, 1))):
+            gaps.append("requested customer or record")
+        if verification_question(question) != question:
+            if not _AMOUNT.search(plain) and not re.search(r"\b(?:free|no charge|waived)\b", plain, re.I):
+                gaps.append("recorded amount")
+            if re.search(r"\bconditions?\b", question, re.I) and not _TERMS.search(plain):
+                gaps.append("payment condition")
     for label in _fields(question):
         if label in gaps or _field_supported(label, {"text": plain}):
             continue
@@ -556,7 +736,7 @@ def retrieve(question, docs, *, options=None, limit=3, minimum=0, mode="hybrid",
         ranked = _advanced(question, docs, mode, settings, trace, hypothetical, index)
     else:
         engine = index if index is not None else HybridIndex(docs)
-        wider = references(question) or len(decompose(question)) > 1
+        wider = references(question) or len(decompose(question)) > 1 or verification_question(question) != question
         ranked = engine.search(question, mode=mode, limit=len(docs) if wider else limit)
     # A document ID may only appear in metadata and have no matching body terms.
     codes = references(question)

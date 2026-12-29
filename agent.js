@@ -225,7 +225,7 @@
     const reason=active?.live_reason||(isSaved&&!active?'Choose an available agent or workflow.':'')
     get('form button').disabled=hint.disabled=!!reason
     if(isSaved){
-      const mode=reason?'Unavailable':!active.profiles.length?'Offline':profiles.some(p=>active.profiles.includes(p.id)&&!p.local)?'Remote':'Local'
+      const mode=reason?'Unavailable':!active.profiles.length?'Offline':active.profiles.some(id=>CalderModels.resolveProfile(profiles,id)?.local===false)?'Remote':'Local'
       get('#modelButton span').textContent=mode
       modelButton.setAttribute('aria-label',mode+' · Saved model settings')
       modelButton.title=get('#modelName').textContent=CalderTargets.summary(active,catalog)

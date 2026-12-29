@@ -1,4 +1,5 @@
 """Validated LM Studio addresses and per-request model discovery."""
+from hashlib import sha256
 from http.client import HTTPConnection, HTTPSConnection, HTTPException
 from ipaddress import ip_address, ip_network
 import json
@@ -19,6 +20,7 @@ class Connection(NamedTuple):
     port: int
     scheme: str
     network_embeddings: bool
+    chat_model: str = ""
 
     @property
     def local(self):
@@ -30,9 +32,11 @@ class Connection(NamedTuple):
         return urlsplit(f"{self.scheme}://{host}:{self.port}/v1")
 
 
-def connection(host, port, scheme="http", network_embeddings=False):
+def connection(host, port, scheme="http", network_embeddings=False, chat_model=""):
     if scheme not in ("http", "https") or type(network_embeddings) is not bool:
         raise ValueError("Choose HTTP or HTTPS and a valid embedding permission.")
+    if chat_model != "" and not _valid_name(chat_model):
+        raise ValueError("Choose a valid primary chat model.")
     if type(port) not in (str, int) or not (str(port).isascii() and str(port).isdecimal()
             and len(str(port)) <= 5 and 1 <= int(port) <= 65535):
         raise ValueError("Enter a port from 1 to 65535.")
@@ -51,19 +55,31 @@ def connection(host, port, scheme="http", network_embeddings=False):
                 raise ValueError("Choose a private network or public server IP.")
             if scheme != "https":
                 raise ValueError("Public IP addresses require HTTPS with a valid certificate.")
-    return Connection(host, int(port), scheme, network_embeddings and host not in _HOSTS)
+    return Connection(host, int(port), scheme, network_embeddings and host not in _HOSTS, chat_model)
 
 
 def default():
     return connection(storage._get("CALDER_LM_STUDIO_HOST", "127.0.0.1"),
                       storage._get("CALDER_LM_STUDIO_PORT", "1234"),
                       storage._get("CALDER_LM_STUDIO_SCHEME", "http"),
-                      storage._get("CALDER_LM_STUDIO_NETWORK_EMBEDDINGS", "0") == "1")
+                      storage._get("CALDER_LM_STUDIO_NETWORK_EMBEDDINGS", "0") == "1",
+                      storage._get("CALDER_MODEL", "").strip())
 
 
 def current():
     from .operations import current_owner
     return getattr(current_owner(), "lmstudio", None) or default()
+
+
+def discovery(owner=None):
+    """An explicit owner choice takes priority over saved destinations and server defaults."""
+    if owner is None:
+        from .operations import current_owner
+        owner = current_owner()
+    enabled = getattr(owner, "model_discovery", None)
+    if type(enabled) is bool:
+        return enabled
+    return getattr(owner, "lmstudio", None) is not None or storage._get("CALDER_LM_STUDIO_DISCOVER", "0") == "1"
 
 
 def trusted_lan():
@@ -84,33 +100,70 @@ class Models(NamedTuple):
     embedding: str = ""
 
 
+class _Chat(NamedTuple):
+    model: str
+    reasoning_default: bool = False
+    reasoning_options: tuple = ()
+
+
 class _Selection(NamedTuple):
-    chat: str = ""
+    chats: tuple = ()
     embedding: str = ""
-    reasoning: bool = False
+    chat: str = ""
+
+    def primary_id(self):
+        if not self.chat:
+            return ""
+        return "lmstudio" if len(self.chats) == 1 else instance_id(self.chat)
+
+
+def instance_id(model):
+    """Keep loaded instance names, including slashes and spaces, out of profile IDs."""
+    return "lmstudio-" + sha256(model.encode("utf-8")).hexdigest()[:24]
+
+
+def _valid_name(value):
+    return (isinstance(value, str) and 0 < len(value) <= 512 and value.isprintable()
+            and value == value.strip())
+
+
+def _chat(name, row, instance):
+    # Metadata applies to the model unless an instance declares its own capabilities.
+    reasoning = {}
+    for item in (row, instance):
+        caps = item.get("capabilities")
+        if isinstance(caps, dict) and isinstance(caps.get("reasoning"), dict):
+            reasoning.update(caps["reasoning"])
+    options = reasoning.get("allowed_options")
+    values = {s.lower() for s in options if isinstance(s, str)} if isinstance(options, list) else set()
+    if "off" in values:
+        values.add("none")
+    levels = ("on", "minimal", "low", "medium", "high", "xhigh", "max")
+    default = reasoning.get("default")
+    enabled = default is True or isinstance(default, str) and default.lower() in levels
+    return _Chat(name, enabled, tuple(s for s in ("none", *levels) if s in values))
 
 
 def endpoint():
     return current().target
 
 
-def _pick(rows, kind):
-    """Use the sole loaded instance or sole installed model. Never guess from a filename."""
+def _instances(rows, kind):
+    """Prefer typed loaded instances to installed model keys."""
     installed, loaded = {}, {}
     for row in rows:
         if not isinstance(row, dict) or row.get("type") != kind:
             continue
         key = row.get("key")
-        if isinstance(key, str) and key.strip() and len(key) <= 512:
-            installed[key] = row
+        if _valid_name(key):
+            installed[key] = (row, {})
         instances = row.get("loaded_instances")
         if isinstance(instances, list):
             for instance in instances:
                 name = instance.get("id") if isinstance(instance, dict) else None
-                if isinstance(name, str) and name.strip() and len(name) <= 512:
-                    loaded[name] = row
-    candidates = loaded or installed
-    return next(iter(candidates.items())) if len(candidates) == 1 else ("", {})
+                if _valid_name(name):
+                    loaded[name] = (row, instance)
+    return loaded or installed
 
 
 def _discover(target, *, testing=False):
@@ -141,14 +194,13 @@ def _discover(target, *, testing=False):
         return _Selection()
     finally:
         conn.close()
-    chat, row = _pick(rows, "llm")
-    embedding, _ = _pick(rows, "embedding")
-    caps = row.get("capabilities")
-    reasoning = caps.get("reasoning") if isinstance(caps, dict) else None
-    default = reasoning.get("default") if isinstance(reasoning, dict) else None
-    if testing and not (chat or embedding):
-        raise ValueError("LM Studio responded. Load a single chat or embedding model and test again.")
-    return _Selection(chat, embedding, default in ("on", "minimal", "low", "medium", "high", "xhigh"))
+    models = _instances(rows, "llm")
+    chats = tuple(_chat(name, *models[name]) for name in sorted(models))
+    embeddings = _instances(rows, "embedding")
+    embedding = next(iter(embeddings)) if len(embeddings) == 1 else ""
+    if testing and not (chats or embedding):
+        raise ValueError("LM Studio responded. Load a chat model or a single embedding model and test again.")
+    return _Selection(chats, embedding, chats[0].model if len(chats) == 1 else "")
 
 
 _lock = Lock()
@@ -160,39 +212,66 @@ def models():
     return Models(selected.chat, selected.embedding)
 
 
-def reasoning_enabled():
-    """Use only the reasoning default reported for this request's selected chat model."""
-    return _selection().reasoning
+def primary_id():
+    return _selection().primary_id()
 
 
-def _selection():
+def chat_profiles():
+    """Expose a default alias only when an instance is unambiguous or explicitly selected."""
+    selected = _selection()
+    profiles = []
+    for item in selected.chats:
+        metadata = dict(model=item.model, reasoning_default=item.reasoning_default,
+                        reasoning_options=list(item.reasoning_options))
+        if item.model == selected.chat:
+            profiles.insert(0, dict(id="lmstudio", **metadata))
+        if len(selected.chats) > 1 or not selected.chat:
+            profiles.append(dict(id=instance_id(item.model), **metadata))
+    return profiles
+
+
+def _selection(owner=None):
     from .operations import current_owner
-    owner = current_owner()
-    if getattr(owner, "lmstudio_models", None) is not None:
+    if owner is None:
+        owner = current_owner()
+    discover = discovery(owner)
+    if discover and getattr(owner, "lmstudio_models", None) is not None:
         return owner.lmstudio_models
-    selected = _models(current(), getattr(owner, "lmstudio", None) is not None)
+    override = getattr(owner, "lmstudio", None)
+    selected = _models(override or default(), override is not None, discover)
     if hasattr(owner, "lmstudio_models"):
-        owner.lmstudio_models = selected
+        owner.lmstudio_models = selected if discover else None
     return selected
 
 
-def _models(settings, override):
+def _models(settings, override, discover):
     allow_vectors = settings.local or settings.network_embeddings
-    chat = "" if override else storage._get("CALDER_MODEL", "").strip()
+    chat = settings.chat_model
     embedding = "" if override or not allow_vectors else storage._get("CALDER_EMBED_MODEL", "").strip()
-    if (chat and (embedding or not allow_vectors)) or (
-            not override and storage._get("CALDER_LM_STUDIO_DISCOVER", "0") != "1"):
-        return _Selection(chat, embedding)
+    if not discover:
+        # Manual mode never consults a discovered list or probes the server.
+        # Environment pins belong to the server-configured destination only.
+        if override:
+            return _Selection()
+        return _Selection((_Chat(chat),) if chat else (), embedding, chat)
     target = settings.target
     with _lock:
-        # Refresh unpinned chat between requests. Keep existing vectors tied to their embedder.
+        # Share only server metadata. Apply the owner's choice outside the cache.
         found, retry = _cache.get(target, (_Selection(), 0))
-        if (not chat or not found.embedding) and monotonic() >= retry:
+        if monotonic() >= retry:
             available = _discover(target)
             found = available._replace(embedding=found.embedding or available.embedding)
             _cache[target] = (found, monotonic() + 10)
-        return _Selection(chat or found.chat, (embedding or found.embedding) if allow_vectors else "",
-                          found.reasoning and (not chat or chat == found.chat))
+    selected = found._replace(embedding=(embedding or found.embedding) if allow_vectors else "")
+    if not chat:
+        return selected
+    if any(item.model == chat for item in selected.chats):
+        return selected._replace(chat=chat)
+    if override:
+        # An unloaded primary must not silently redirect saved workflows to another model.
+        return selected._replace(chat="")
+    # An explicit server-side pin works even when the discovery endpoint is unavailable.
+    return selected._replace(chat=chat, chats=(*selected.chats, _Chat(chat)))
 
 
 def can_manage(owner):
@@ -205,8 +284,10 @@ def attach(owner):
     owner.lmstudio_models = None
     if not can_manage(owner):
         return
+    from . import providers
     with storage.connect(owner.database, owner=owner) as db:
-        row = db.execute("""SELECT revision, host, port, scheme, network_embeddings
+        providers.attach(owner, db)
+        row = db.execute("""SELECT revision, host, port, scheme, network_embeddings, chat_model
                             FROM lmstudio_settings WHERE owner=%s""", (str(owner),)).fetchone()
     owner.lmstudio_revision = row[0] if row else 0
     owner.lmstudio = connection(*row[1:]) if row and row[1] else None
@@ -217,7 +298,9 @@ def public_settings(owner):
         return None
     override = getattr(owner, "lmstudio", None)
     config = override or default()
-    return dict(**config._asdict(), local=config.local, overridden=bool(override),
+    selected = _selection(owner)
+    return dict(**config._asdict(), local=config.local, overridden=bool(override), discover=discovery(owner),
+                primary_id=selected.primary_id(), chats=[c.model for c in selected.chats],
                 revision=getattr(owner, "lmstudio_revision", 0))
 
 
@@ -229,15 +312,20 @@ def configure(owner, body):
     reset = action == "lmstudio_reset"
     if not reset:
         config = connection(body.get("host"), body.get("port"), body.get("scheme"),
-                            body.get("network_embeddings", False))
+                            body.get("network_embeddings", False), body.get("chat_model", ""))
         if action == "lmstudio_save" and not config.local and body.get("confirm_network") is not True:
             raise ValueError("Confirm the network destination before saving this connection.")
         # A probe sends no prompts, files, credentials or browser-supplied paths.
         found = _discover(config.target, testing=True)
-        result = dict(chat=found.chat, embedding=found.embedding, local=config.local)
+        chats = [c.model for c in found.chats]
+        primary = config.chat_model or found.chat
+        result = dict(chat=primary if primary in chats else "", chats=chats,
+                      embedding=found.embedding, local=config.local)
         if action == "lmstudio_test":
             return result
-        if not found.chat and not (config.local or config.network_embeddings):
+        if config.chat_model and config.chat_model not in chats:
+            raise ValueError("The primary chat model is unavailable. Test the connection and choose again.")
+        if not chats and not (config.local or config.network_embeddings):
             raise ValueError("No chat model found. Choose a chat server or allow network embeddings.")
     if action not in ("lmstudio_save", "lmstudio_reset"):
         raise ValueError("Unknown connection action.")
@@ -247,11 +335,12 @@ def configure(owner, body):
         revision = row[0] if row else 0
         if type(body.get("revision")) is not int or body["revision"] != revision:
             raise ValueError("The connection changed in another tab. Refresh Settings and try again.")
-        values = (None, None, None, False) if reset else tuple(config)
-        db.execute("""INSERT INTO lmstudio_settings(owner,revision,host,port,scheme,network_embeddings)
-                      VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT(owner) DO UPDATE SET
+        values = (None, None, None, False, "") if reset else tuple(config)
+        db.execute("""INSERT INTO lmstudio_settings(owner,revision,host,port,scheme,network_embeddings,chat_model)
+                      VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(owner) DO UPDATE SET
                       revision=excluded.revision,host=excluded.host,port=excluded.port,
-                      scheme=excluded.scheme,network_embeddings=excluded.network_embeddings""",
+                      scheme=excluded.scheme,network_embeddings=excluded.network_embeddings,
+                      chat_model=excluded.chat_model""",
                    (str(owner), revision + 1, *values))
         operations._event(db, owner, action)
     if reset:

@@ -10,7 +10,8 @@ import re
 from unicodedata import normalize
 
 from .evaluation import COUNT_WORDS, IGNORE, polarity
-from .evidence import answer_gaps
+from .evidence import answer_gaps, subject_mismatch
+from .retrieval import concepts
 
 _CITATION = re.compile(r"\[(\d{1,6})\]")
 _BOUNDARY = re.compile(r"(?<=[.!?])\s+|[\r\n]+")
@@ -61,6 +62,7 @@ class _Text:
     anchors: frozenset
     quantities: tuple
     negative: bool
+    topics: frozenset
 
     @classmethod
     def read(cls, raw):
@@ -69,8 +71,12 @@ class _Text:
         s = re.sub(r"(?<=\d)\s*percent\b", "%", s)
         words = tuple(_word(w) for w in _TOKEN.findall(s) if w not in _STOP)
         quantities = tuple(w for w in words if _NUMERIC.fullmatch(w))
-        return cls(raw, words, frozenset(words), frozenset(words).difference(quantities),
-                   quantities, polarity(s))
+        # A shared number is not a topic. Keep identifiers whole so unrelated
+        # orders do not match merely because they use the same prefix.
+        anchors = frozenset(words).difference(quantities)
+        codes = frozenset(_CODE.findall(s))
+        topics = codes | concepts(" ".join(w for w in words if w in anchors and w not in codes))
+        return cls(raw, words, frozenset(words), anchors, quantities, polarity(s), topics)
 
 
 def _sentences(text):
@@ -182,7 +188,21 @@ def _contradictions(claim, evidence):
     return reasons
 
 
-def _judge_claim(claim, refs, docs, question, reference, expected):
+def _relevant(claim, question, label):
+    """Compare the subject matter separately from support in the cited text."""
+    if not question.terms and not label:
+        return None
+    if not label:
+        return bool(claim.topics & question.topics)
+    if not claim.topics or not label.topics:
+        # A concise answer or a fill-in-the-blank label can be just a quantity.
+        return bool(set(claim.quantities).intersection(label.quantities))
+    # Longer statements need more than a shared name or a generic noun.
+    shared = claim.topics & label.topics
+    return len(shared) >= min(2, len(claim.topics), len(label.topics))
+
+
+def _judge_claim(claim, refs, docs, question, reference, expected, sources):
     issues, conflicts = [], []
     cited = {i:docs[i-1] for i in refs if 1 <= i <= len(docs)}
     if not refs or len(cited) != len(refs):
@@ -212,20 +232,17 @@ def _judge_claim(claim, refs, docs, question, reference, expected):
             issues.append("Check the omitted condition")
     if conflicts:
         issues.extend(dict.fromkeys(conflicts))
-    # A comparison with the reviewed reference is separate from grounding.
-    # A faithful quotation can still disagree with the intended answer.
+    # A true statement about another customer can be a faithful quotation
+    # while still answering the wrong question. Keep these scores independent.
     label = _nearest(claim, reference)
-    relevant = bool(claim.anchors & question.anchors or claim.quantities and
-                    set(claim.quantities) & question.terms or
-                    label and claim.terms & label.terms)
-    if not question.terms and not reference:
-        relevant = None
-    disagrees = False
+    wrong_subject = subject_mismatch(question.raw, claim.raw, sources)
+    relevant = False if wrong_subject else _relevant(claim, question, label)
+    disagrees = bool(label and wrong_subject)
     if label and expected.intersection(documents):
         common = len(claim.anchors & label.anchors)
         size = max(len(claim.anchors), len(label.anchors))
         if size and common / size >= .75:
-            disagrees = bool(_contradictions(claim, label))
+            disagrees = disagrees or bool(_contradictions(claim, label))
     return dict(claim=claim.raw,refs=refs,documents=documents,coverage=coverage,
                 supporting=supporting if not issues else [], supported=not issues,
                 relevant=relevant, conflict=bool(conflicts) if best else None,
@@ -254,7 +271,34 @@ def _execution(case, state, issues):
         if selected_method == "graph" or any(
                 (e.get("output") or {}).get("escalation") for e in events if e.get("key") == "search"):
             required.add("graph")
-    missed = required.difference(keys)
+    # A scheduled name alone is not evidence of a completed tool. For native
+    # turns require the real invocation and its return in the declared order.
+    observed = {e.get("key") for e in events if e.get("status") != "error" and "batch" not in e}
+    paired = set()
+    ids = set()
+    turns_ok = True
+    for i, event in enumerate(events):
+        for row in event.get("calls", []):
+            if row.get("name") != "model.schedule" or row.get("status") != "ok":
+                continue
+            commands = row["outputs"].get("tool_calls") or []
+            for j, command in enumerate(commands):
+                key = command["function"]["name"]
+                index = i + 1 + j
+                target = events[index] if index < len(events) else {}
+                group = i + 2 if len(commands) > 1 else None
+                matches = [c for c in target.get("calls", []) if c.get("tool_call_id") == command["id"]]
+                valid = (command["id"] not in ids and target.get("key") == key and target.get("batch") == group
+                         and len(matches) == 1 and matches[0].get("invocation") == command
+                         and matches[0].get("status") == "ok" and matches[0].get("tool_result") is not None)
+                ids.add(command["id"])
+                if valid:
+                    observed.add(key)
+                    paired.add(index)
+                else:
+                    turns_ok = False
+                    observed.discard(key)
+    missed = required.difference(observed)
     if missed:
         issues.append("Missing required tools " + ", ".join(sorted(missed)))
     tools = _ratio(len(required) - len(missed), len(required))
@@ -278,8 +322,18 @@ def _execution(case, state, issues):
         check(selected_method == config["mode"], "Planner ignored the configured retrieval method")
     check(len(keys) <= 14 and keys.count("retry") <= 1 and keys.count("repair") <= 1,
           "Agent exceeded its step or retry budget")
-    check(all("next" not in e or e["next"] == (keys[i+1] if i+1 < len(keys) else None)
-              for i,e in enumerate(events)), "Trace breaks a scheduled transition")
+    def successor(i, event):
+        # Siblings join at the next turn. They never schedule one another.
+        i += 1
+        while "batch" in event and i < len(events) and events[i].get("batch") == event["batch"]:
+            i += 1
+        return keys[i] if i < len(keys) else None
+
+    check(all("next" not in e or e["next"] == successor(i, e) for i,e in enumerate(events)),
+          "Trace breaks a scheduled transition")
+    if ids or any("batch" in e for e in events):
+        check(turns_ok and all(i in paired for i,e in enumerate(events) if "batch" in e),
+              "A native tool request is missing its matching result")
     if planned:
         check(not set(specialists) - planned,
               "An unplanned specialist ran")
@@ -317,7 +371,7 @@ def judge(case, state):
 
     Faithfulness is the fraction of individually supported claims. Hallucination
     is the fraction with detectable contradictions among claims with comparable
-    evidence. Relevance measures claims sharing content with the question or
+    evidence. Relevance measures claims addressing the requested subject and
     reference. Completeness takes the lower of coverage of the expected document
     IDs and coverage of reference terms, where available. Empty expected IDs
     denote a request to abstain. The caller controls which labels are reviewed.
@@ -332,9 +386,10 @@ def judge(case, state):
     claims = []
     completed = False
     if status == "answered":
-        docs = [(d.get("id",""), _sentences(d.get("text",""))) for d in state.get("sources",[])]
+        sources = state.get("sources", [])
+        docs = [(d.get("id",""), _sentences(d.get("text",""))) for d in sources]
         pairs = list(_claims(state.get("answer") or ""))
-        claims = [_judge_claim(c, refs, docs, question, reference, expected) for c, refs in pairs]
+        claims = [_judge_claim(c, refs, docs, question, reference, expected, sources) for c, refs in pairs]
         faithfulness = _ratio(sum(c["supported"] for c in claims), len(claims))
         relevant = [c["relevant"] for c in claims if c["relevant"] is not None]
         conflicts = [c["conflict"] for c in claims if c["conflict"] is not None]
@@ -349,10 +404,10 @@ def judge(case, state):
                 issues.append(f"Claim {i} failed because " + ", ".join(c["issues"]).lower())
             if c["reference_conflict"]:
                 issues.append(f"Claim {i} conflicts with the reference answer")
-        if relevant and not any(relevant):
-            issues.append("No claim shares content with the question or reference")
+            if c["relevant"] is False:
+                issues.append(f"Claim {i} does not address the requested subject or reference")
         if expected:
-            cited = {doc for c in claims for doc in c["supporting"]}
+            cited = {doc for c in claims if c["relevant"] for doc in c["supporting"]}
             missing = expected - cited
             retrieved = {h["id"] for h in state.get("hits",[])} if "hits" in state else None
             if missing:
@@ -368,26 +423,26 @@ def judge(case, state):
                 # A concise answer needs support from each source containing the
                 # missing value. Citing unrelated parts of both records is insufficient.
                 token = re.compile(r"(?<![\w-])" + re.escape(value) + r"(?![\w%-]|\.\d)", re.I)
-                matched = {key for c in claims if token.search(c["claim"]) and not c["reference_conflict"]
+                matched = {key for c in claims if c["relevant"] and token.search(c["claim"]) and not c["reference_conflict"]
                            for key in c["supporting"]}
                 completeness = _ratio(len(expected & matched), len(expected))
                 if expected - matched:
                     issues.append("The missing value needs support from every expected source")
             elif reference_terms:
                 answered = set().union(*(text.terms for (text,_), c in zip(pairs,claims)
-                                         if c["supported"] and expected.intersection(c["supporting"])
+                                         if c["supported"] and c["relevant"] and expected.intersection(c["supporting"])
                                          and not c["reference_conflict"]))
                 recall = _ratio(len(reference_terms & answered), len(reference_terms))
                 completeness = min(completeness, recall)
                 if recall < .8:
                     issues.append("Answer omits part of the reference")
-            refs = {i for c in claims if c["supported"] for i in c["refs"]}
-            gaps = answer_gaps(question.raw, state.get("answer") or "", state.get("sources", []), refs)
+            refs = {i for c in claims if c["supported"] and c["relevant"] for i in c["refs"]}
+            gaps = answer_gaps(question.raw, state.get("answer") or "", sources, refs)
             if gaps:
                 issues.append("Answer does not address " + ", ".join(gaps))
                 completeness = 0.0
             completed = bool(execution_ok and not missing and faithfulness == 1 and
-                             completeness >= .8 and relevance and not any(c["reference_conflict"] for c in claims))
+                             completeness >= .8 and relevance == 1 and not any(c["reference_conflict"] for c in claims))
     elif status == "abstained":
         if expected:
             completeness = 0.0

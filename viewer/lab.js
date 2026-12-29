@@ -362,7 +362,9 @@ function show(view,options={}){
   }
   if(view==='models'){
     $('subtitle').textContent=catalog.projects[project].name+' · Assign models and review recorded usage'
-    models.render(()=>request({action:'usage'}),catalog.lmstudio,body=>CalderDesigner.api('operations',{project:key,...body}))
+    models.render(()=>request({action:'usage'}),catalog.lmstudio,body=>CalderDesigner.api('operations',{
+      project:key,settings_revision:catalog.lmstudio?.settings_revision,...body
+    }),catalog.profile_revision)
   }
   if(view==='overview')overview()
   if(surface){
@@ -424,6 +426,9 @@ async function load(key,id=null,view='run',options={}){
     accept(reply,!!id,view,options)
   }catch(error){if(old){project=old;$('project').value=old}throw error}
 }
+function nextTitle(event){
+  return (event.next_tools||[event.next]).map(key=>esc(catalog.roles[key][1])).join(' + ')
+}
 function accept(reply,isStored=false,view='run',options={}){
   data=reply
   resetMemory()
@@ -437,7 +442,7 @@ function accept(reply,isStored=false,view='run',options={}){
   $('method').disabled=$('question').disabled=paused()
   $('step').disabled=stored&&!paused()
   $('execute').innerHTML=svg('run')+(paused()?'Continue':stored?'Fork run':'Run agents')
-  $('snapshot').innerHTML=paused()||stored?`<div class="row split"><span>${paused()?'Paused before '+esc(catalog.roles[r.next][1])+'. Continue this snapshot or step once.':'Saved snapshot. Fork to compare new settings against the original records.'}</span><button id="live">Return to current case</button></div>`:''
+  $('snapshot').innerHTML=paused()||stored?`<div class="row split"><span>${paused()?'Paused before '+nextTitle(r.events.at(-1))+'. Continue this snapshot or step once.':'Saved snapshot. Fork to compare new settings against the original records.'}</span><button id="live">Return to current case</button></div>`:''
   if($('live'))$('live').onclick=()=>perform(()=>load(project))
   $('claim').value=r.status==='answered'?r.answer:''
   $('refs').innerHTML=data.id&&r.sources.length?documents(r.sources):'<p class="muted">Run agents to save a cited answer before checking a claim.</p>'
@@ -532,19 +537,25 @@ async function execute(single=false){
 function board(){
   if(!data||current!=='run')return
   const r=result(),events=r.events.slice(),cols=innerWidth<=560?2:3
-  if(r.next)events.push({key:r.next,title:catalog.roles[r.next][1],nextAction:true})
+  if(r.next){
+    const pending=events.at(-1)?.next_tools||[r.next],batch=pending.length>1?events.length+1:null
+    for(const key of pending)events.push({key,title:catalog.roles[key][1],nextAction:true,batch})
+  }
   $('duration').textContent=r.events.length+' step'+(r.events.length===1?'':'s')+' · '+fmt(r.duration)
   $('board').innerHTML=events.map((e,i)=>{
     const row=Math.floor(i/cols),col=row%2===0?i%cols+1:cols-i%cols
     const dir=i%cols===cols-1?'down':row%2===0?'right':'left'
-    const connector=i===events.length-1?'':`<svg viewBox="0 0 42 12" class="wire ${dir}" aria-hidden="true"><path d="M0 6h39l-5-5m5 5-5 5"/></svg>`
-    return `<button data-key="${e.key}" data-index="${i}" style="grid-column:${col};grid-row:${row+1}" aria-pressed="${selected===i}" ${e.nextAction?'class="next" disabled':''}>${svg(e.key)}${esc(e.title)}<span class="duration">${e.nextAction?'Up next':fmt(e.ms)}</span>${connector}</button>`
+    const sibling=e.batch&&events[i+1]?.batch===e.batch
+    const connector=i===events.length-1||sibling?'':`<svg viewBox="0 0 42 12" class="wire ${dir}" aria-hidden="true"><path d="M0 6h39l-5-5m5 5-5 5"/></svg>`
+    const timing=(e.batch?'Parallel · ':'')+(e.nextAction?'Up next':fmt(e.ms))
+    return `<button data-key="${e.key}" data-index="${i}" style="grid-column:${col};grid-row:${row+1}" aria-pressed="${selected===i}" ${e.nextAction?'class="next" disabled':''}>${svg(e.key)}${esc(e.title)}<span class="duration">${timing}</span>${connector}</button>`
   }).join('')
 }
 function drawStep(){
   const e=result().events[selected]
   $('drill').innerHTML=`<div class="row split"><h3>${esc(e.agent)}</h3><small>Step ${selected+1} · ${fmt(e.ms)}</small></div><p>${esc(e.summary)}</p>
-  ${e.next?'<small>Next · '+esc(catalog.roles[e.next][1])+'</small>':''}
+  ${e.batch?'<p>Ran in parallel with '+result().events.filter(other=>other!==e&&other.batch===e.batch).map(other=>esc(other.title)).join(' and ')+'.</p>':''}
+  ${e.next?'<small>Next · '+nextTitle(e)+'</small>':''}
   <details><summary>Inspect step output</summary>${raw(e.output)}</details>`
 }
 function documents(docs){
@@ -561,7 +572,7 @@ function report(){
   all('[data-right]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.right===tab))
   let html=''
   if(tab==='answer'){
-    if(paused())html=chip('Paused',true)+'<h2>'+esc(catalog.roles[r.next][1])+'</h2><p>Use Step to execute the next action and inspect its result.</p>'+r.events.slice(-3).map(e=>'<h3>'+esc(e.agent)+'</h3><p>'+esc(e.summary)+'</p>').join('')
+    if(paused())html=chip('Paused',true)+'<h2>'+nextTitle(r.events.at(-1))+'</h2><p>Use Step to run the next turn and inspect the results.</p>'+r.events.slice(-3).map(e=>'<h3>'+esc(e.agent)+'</h3><p>'+esc(e.summary)+'</p>').join('')
     else if(r.status==='failed')html=chip('Failed',true)+'<h2>Run interrupted</h2><p>'+esc(r.error)+'</p><small>Open Inspect calls to review or retry the failed step.</small>'
     else{
       const ok=r.status==='answered'

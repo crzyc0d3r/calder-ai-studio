@@ -17,7 +17,16 @@ const EvalLab=(()=>{
     'Agent behavior':['planning','tools','retries','p95','usd_per_pass']
   }
   const title=k=>esc(Object.hasOwn(labels,k)?labels[k]:k)
-  const method=m=>kindLabel[m]||(m==='chain'?'Ask chain':m.startsWith('writer@')?'Writer · '+m.slice(7):modeName[m]||m)
+  function recordedModel(row){
+    const p=CalderModels.resolveProfile(catalog.profiles,row.profile)
+    return p&&p.model===row.model?modelName(p):[row.model,row.profile].filter(Boolean).join(' · ')
+  }
+  function methodLabel(m,run=report){
+    if(!m.startsWith('writer@'))return kindLabel[m]||(m==='chain'?'Ask chain':modeName[m]||m)
+    const id=m.slice(7),row=run?.usage?.by_role?.find(item=>item.profile===id)
+    return 'Writer · '+(row?recordedModel(row):CalderDesigner.modelName(catalog.profiles,id))
+  }
+  const method=(m,run)=>esc(methodLabel(m,run))
   const one=(val,name,checked)=>`<option value="${esc(val)}" ${checked?'selected':''}>${esc(name)}</option>`
   const action=(id,name,klass='line',extra='')=>`<button type="button" class="${klass}" data-ev="${id}" ${extra}>${name}</button>`
   const opts=(choices,value)=>choices.map(([v,l])=>one(v,l,v===value)).join('')
@@ -150,15 +159,19 @@ const EvalLab=(()=>{
     else render()
   }
   async function save(cases=suite.cases,changes={}){
+    const keepRange=cases===suite.cases&&!Object.keys(changes).length
     const out=await api('save',{base:suite.id,source,fingerprint:suite.fingerprint,
         name:suite.name,cases,...changes})
     suite=out;source=null;report=null;paired=null
     index=await api('index')
     group='all';filter='all';panel='cases'
     selected=Math.max(0,Math.min(selected,suite.cases.length-1))
-    options.scope=suite.reviewed?'reviewed':'draft'
-    options.offset=0
-    options.count=null
+    // A first run auto-saves its suite. Keep its range for the next run too.
+    if(!keepRange){
+      options.scope=suite.reviewed?'reviewed':'draft'
+      options.offset=0
+      options.count=null
+    }
     render()
   }
   const choices=new Map()
@@ -166,8 +179,9 @@ const EvalLab=(()=>{
   const target=()=>index.targets.find(t=>t.id===selection().target)
   const targetLabel=t=>CalderTargets.label(t)
   const kindLabel=CalderTargets.labels
-  const profiles=ids=>[...new Set(ids.filter(Boolean))].map(id=>catalog.profiles.find(p=>p.id===id)).filter(Boolean)
-  const modelName=p=>(p.local?'':'Remote · ')+p.provider+' · '+p.label
+  const profiles=ids=>[...new Set(ids.filter(Boolean).map(id=>CalderModels.resolveProfile(catalog.profiles,id)).filter(Boolean))]
+  const modelName=p=>CalderModels.profileName(p)
+  const modelSettings=p=>CalderModels.profileChoice(p)
   const agentModel=()=>{
     const id=selection().inference
     if(id==='@offline')return {model:false}
@@ -181,7 +195,7 @@ const EvalLab=(()=>{
   const agentOrder=()=>options.builder?.order||config.order
   const evidenceForRun=value=>selection().inference==='@offline'?
     {...value,hyde:false,neural:false,cross_encoder:false}:value
-  const chainSummary=c=>esc(method(c.mode))+' · Top '+esc(c.limit)+' · Up to '+Math.min(c.limit,c.passages)+' passage'+(Math.min(c.limit,c.passages)===1?'':'s')
+  const chainSummary=c=>method(c.mode)+' · Top '+esc(c.limit)+' · Up to '+Math.min(c.limit,c.passages)+' passage'+(Math.min(c.limit,c.passages)===1?'':'s')
   const writerName=id=>profiles([id]).map(modelName)[0]||'Offline'
   function plan(){
     const saved=target(),agent=agentModel()
@@ -238,7 +252,7 @@ const EvalLab=(()=>{
         ${saved?one('@saved',p.active?'Saved models':'Saved offline',true):
           one('@project',models.agent().model||options.chain&&models.chain().profile?'Project models':'Project models (offline)',inference==='@project')+
           one('@offline','Offline',inference==='@offline')+
-          (catalog.profiles.length?' <optgroup label="One model for all roles">'+catalog.profiles.map(m=>one(m.id,modelName(m),m.id===inference)).join('')+'</optgroup>':'')}
+          (catalog.profiles.length?' <optgroup label="One model for all roles">'+catalog.profiles.map(m=>one(m.id,modelSettings(m),m.id===inference)).join('')+'</optgroup>':'')}
       </select></label></div>`
   }
   function usageText(u){
@@ -249,7 +263,7 @@ const EvalLab=(()=>{
   }
   function recorded(r){
     const t=r.target
-    const used=[...new Set((r.usage?.by_role||[]).map(m=>m.model))].join(', ')
+    const used=[...new Set((r.usage?.by_role||[]).map(recordedModel))].join(', ')
     const engine=used||r.model&&('Assigned '+r.model)||(!r.usage?'Legacy report':'Offline')
     return esc((t?targetLabel(t):'Project agents')+' · '+engine+' · '+usageText(r.usage))
   }
@@ -273,7 +287,7 @@ const EvalLab=(()=>{
             catch(e){$('evalError').textContent=e.message;stop.disabled=false;stop.textContent='Stop'}
           }
         }
-        if(event.type==='progress')progress.textContent=event.done+' / '+event.total+' checks · '+method(event.mode)+' · '+event.calls+(event.calls===1?' model call':' model calls')
+        if(event.type==='progress')progress.textContent=event.done+' / '+event.total+' checks · '+methodLabel(event.mode,null)+' · '+event.calls+(event.calls===1?' model call':' model calls')
       })
       index=await api('index')
       displayReport(out)
@@ -286,8 +300,9 @@ const EvalLab=(()=>{
     if(!choices.has(workspace)){
       try{
         const saved=JSON.parse(sessionStorage.getItem(inferenceKey()))
-        if(saved?.signature===signature&&(saved.inference==='@offline'||catalog.profiles.some(m=>m.id===saved.inference&&m.model===saved.model&&m.local===saved.local))){
-          choices.set(workspace,{target:id,inference:saved.inference,signature})
+        if(saved?.signature===signature){
+          const inference=saved.inference==='@offline'?'@offline':CalderModels.savedProfile(catalog.profiles,saved.inference,saved.model,saved.local)
+          if(inference)choices.set(workspace,{target:id,inference,signature})
         }
       }catch{}
     }
@@ -442,7 +457,12 @@ const EvalLab=(()=>{
     const draft=report.scope==='draft'
     const selectedRun=currentResult(),s=selectedRun.summary
     const p=plan(), prior=report.methods[0].config,priorChain=report.methods.find(m=>m.mode==='chain')?.config
-    const pending=options.scope!==report.scope||(options.offset||0)!==(report.offset||0)||
+    const changedModels=report.methods.some(m=>m.model_settings?.some(old=>{
+      const now=CalderModels.resolveProfile(catalog.profiles,old.id)
+      return !now||now.model!==old.model||now.provider!==old.provider||now.local!==old.local||
+        now.reasoning_default!==old.reasoning_default||Object.entries(old.policy||{}).some(([k,v])=>now.policy?.[k]!==v)
+    }))
+    const pending=changedModels||options.scope!==report.scope||(options.offset||0)!==(report.offset||0)||
       p.count!==report.questions||p.runs.join()!==report.modes.join()||p.saved?.id!==report.target?.id||
       (!p.saved&&(options.limit!==report.limit||prior.minimum!==options.minimum||prior.hops!==options.hops||
       !!prior.model!==p.request.config.model||changedChain(p.request,priorChain)||
@@ -466,6 +486,8 @@ const EvalLab=(()=>{
       ${report.model&&report.usage?.calls===0?'<p class="ev-note">No model calls were made. Check the evidence and trace before interpreting this score.</p>':''}
       ${report.questions<report.available?`<p class="ev-note">Subset · ${report.questions===1?'question '+(report.offset+1):'questions '+(report.offset+1)+'–'+(report.offset+report.questions)} of ${report.available} in this label group.</p>`:''}
       ${pending?'<p class="ev-note">Settings changed. The report below uses the previous configuration. Run again to apply your changes.</p>':''}
+      ${selectedRun.model_settings?.length?`<details><summary>Model settings for this method${selectedRun.config.reasoning?' · '+esc(selectedRun.config.reasoning.strategy):''}</summary>
+        <ul>${selectedRun.model_settings.map(p=>`<li>${esc(CalderModels.profileChoice(p))}</li>`).join('')}</ul></details>`:''}
       <div class="panel ev-pane">
         <div class="ev-methods">${methods.map(m=>`<button data-ev="mode" data-val="${m.mode}" aria-pressed="${mode===m.mode}">
           <div class="row split"><b>${method(m.mode)}</b><small>${m.summary.passed}/${m.summary.total} ${draft?'matched':'passed'}</small></div>
@@ -501,7 +523,7 @@ const EvalLab=(()=>{
     return `<div class="row split">${chip(report.scope==='draft'&&r.completed?'Draft match':esc(r.stage),!r.completed)}<small>${method(r.method)} · ${r.retries} retries · ${fmt(r.ms)}</small></div>
       ${report.scope==='draft'?reviewHints(example):''}<h3>${esc(r.question)}</h3>
       <small>${usageText(r.usage)}</small>
-      ${r.usage?.by_role?.length?`<details><summary>Model usage by role</summary>${r.usage.by_role.map(m=>`<p>${esc(m.role)} · ${esc(m.model)} · ${usageText(m)}</p>`).join('')}</details>`:''}
+      ${r.usage?.by_role?.length?`<details><summary>Model usage by role</summary>${r.usage.by_role.map(m=>`<p>${esc(m.role)} · ${esc(recordedModel(m))} · ${usageText(m)}</p>`).join('')}</details>`:''}
       ${r.issues.length?`<ul class="ev-note">${r.issues.map(s=>`<li>${esc(s)}</li>`).join('')}</ul>`:''}
       <div class="ev-pair"><div><small>Expected</small><p>${esc(r.expected.join(' · ')||'Abstain')}</p></div>
       <div><small>Retrieved in rank order</small><p>${esc(r.actual.join(' → ')||'No hits')}</p></div></div>
@@ -518,7 +540,7 @@ const EvalLab=(()=>{
     const row=currentResult()?.rows[focus]
     const picker=$('claimSource')
     picker.replaceChildren()
-    if(row)picker.add(new Option(method(mode)+' · '+row.question,'case'))
+    if(row)picker.add(new Option(methodLabel(mode)+' · '+row.question,'case'))
     if(data.id&&result().sources.length)picker.add(new Option('Agent run · '+result().question,'agent'))
     if(!picker.length)picker.add(new Option('No saved answer selected',''))
     function choose(){
@@ -543,7 +565,7 @@ const EvalLab=(()=>{
   }
   function historyPanel(){
     const runs=index.runs
-    const choices=runs.flatMap((r,n)=>r.modes.map(m=>[r.id+'|'+m,`#${runs.length-n} · ${method(m)} @${r.limit} · ${r.name} v${r.version} · ${scopeName(r.scope)}`]))
+    const choices=runs.flatMap((r,n)=>r.modes.map(m=>[r.id+'|'+m,`#${runs.length-n} · ${methodLabel(m,r)} @${r.limit} · ${r.name} v${r.version} · ${scopeName(r.scope)}`]))
     if(!choices.some(([id])=>id===candidate))candidate=choices[0]?.[0]
     if(!choices.some(([id])=>id===baseline))baseline=choices.find(([id])=>!id.startsWith(runs[0].id)&&id.split('|')[1]===runs[0].modes[0])?.[0]||choices[1]?.[0]
     $('evArea').innerHTML=`<div class="panel space">
@@ -556,7 +578,7 @@ const EvalLab=(()=>{
        <div class="row split ev-subhead"><h2>Experiment history</h2>${action('refresh','Refresh')}</div>
        <div class="panel ev-table"><table><thead><tr><th>Run</th><th>Suite</th><th>Group</th><th>Cases</th><th>Completion by method</th><th>Saved</th><th></th></tr></thead><tbody>
        ${runs.map((r,i)=>`<tr><td>#${runs.length-i}</td><td>${esc(r.name)} · v${r.version}<small class="ev-record">${recorded(r)}${r.status==='stopped'?' · Stopped':''}</small></td><td>${scopeName(r.scope)}</td><td>${r.questions}</td>
-       <td>${r.modes.map((m,j)=>method(m)+' '+pct(r.scores[j])).join(' · ')}</td><td>${when(r.created)}</td><td>${action('openrun','Open','line',`data-val="${r.id}"`)}</td></tr>`).join('')}
+       <td>${r.modes.map((m,j)=>method(m,r)+' '+pct(r.scores[j])).join(' · ')}</td><td>${when(r.created)}</td><td>${action('openrun','Open','line',`data-val="${r.id}"`)}</td></tr>`).join('')}
        </tbody></table>${runs.length?'':'<p class="space">Your saved evaluations will appear here.</p>'}</div>`
     if($('evBefore')){
       $('evBefore').onchange=$('evAfter').onchange=()=>{
@@ -649,8 +671,13 @@ const EvalLab=(()=>{
     }
     const agent=agentModel()
     const draft=options.builder?.draft
-    const extra=catalog.profiles.filter(p=>p.id!==agent.models?.writer)
-    const roles=Object.entries(agent.models||{}).map(([k,id])=>`<li>${k} · ${esc(catalog.profiles.find(p=>p.id===id)?.label||'Offline')}</li>`).join('')
+    const writer=agent.models?.writer
+    const instance=CalderModels.resolveProfile(catalog.profiles,writer)?.instance_id
+    const extra=CalderModels.distinctProfiles(catalog.profiles).filter(p=>p.id!==writer&&p.id!==instance)
+    const roles=Object.entries(agent.models||{}).map(([k,id])=>{
+      const p=CalderModels.resolveProfile(catalog.profiles,id)
+      return `<li>${esc(k)} · ${esc(p?modelSettings(p):id?'Unavailable':'Offline')}</li>`
+    }).join('')
     dialog('Configure evaluation',`${windowFields}
        <fieldset class="ev-options"><legend>Agent retrieval methods</legend>
        ${Object.keys(modeName).map(m=>`<label class="row"><input type="checkbox" name="evMethod" value="${m}" ${options.modes.includes(m)?'checked':''}>${method(m)}</label>`).join('')}</fieldset>
@@ -670,7 +697,7 @@ const EvalLab=(()=>{
        <label class="row"><input type="checkbox" id="evOrder" ${options.useOrder?'checked':''}>Use the ${options.builder?.order?'Builder':'current workflow'} order</label>
        <p class="muted">${agentOrder().map(k=>esc(catalog.roles[k][1])).join(' → ')}. Personal notes are excluded.</p>
        ${extra.length&&agent.model?`<fieldset class="ev-options"><legend>Compare additional writers</legend>
-         ${extra.map(p=>`<label class="row"><input type="checkbox" name="evWriter" value="${esc(p.id)}" ${options.alternatives?.includes(p.id)?'checked':''}>${esc(modelName(p))}</label>`).join('')}
+         ${extra.map(p=>`<label class="row"><input type="checkbox" name="evWriter" value="${esc(p.id)}" ${options.alternatives?.includes(p.id)?'checked':''}>${esc(modelSettings(p))}</label>`).join('')}
          <small>Each additional writer runs the first method with the same planner and reviewer.</small></fieldset>`:''}`,'Apply settings',async()=>{
         const modes=all('[name=evMethod]:checked').map(input=>input.value)
         if(!modes.length)throw Error('Select at least one method.')
@@ -689,6 +716,7 @@ const EvalLab=(()=>{
     }
     if(selection().inference==='@offline'){
       for(const control of all('#evalEvidence input[type=checkbox]:not([data-ev=advanced])'))control.disabled=true
+      $('evalEvidence').querySelector('p').textContent='Offline mode disables model-based retrieval. Choose a model under Inference to use these tools.'
     }
   }
   function editLabel(adding){

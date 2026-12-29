@@ -63,7 +63,49 @@ New runs can make model calls. A failed chain remains available in the current v
 
 ## Connect a model
 
-**Offline** uses local rules and source excerpts. To generate answers with a large language model (LLM), start a model server separately. Calder includes no model weights. You can still use search, citations, traces and evaluations offline.
+Calder sends requests to a model server using **Chat Completions**. You can use a local model, a hosted provider or both. **All offline** uses rules and source excerpts without calling a model.
+
+### Add a model manually
+
+1. Open **More → Settings → Models**. Switch off **Automatic discovery** if you want to skip LM Studio checks. Profiles you add manually and models pinned in the server environment remain available.
+2. Choose **Add model** and enter the model ID your server expects. You can give the profile a display name and provider name. They are labels. The URL determines where the request goes.
+3. Select the URL type and paste your server address. Check the request URL shown below the field.
+
+   | URL type | Example input | Where Calder sends the POST |
+   | --- | --- | --- |
+   | Base URL | `http://127.0.0.1:1234/v1` | `http://127.0.0.1:1234/v1/chat/completions` |
+   | Exact endpoint | `https://gateway.example.org/team/infer?api-version=2025-01-01` | The same address, including the path and API version |
+
+   Use the exact option for custom gateways. A standard URL ending in `/chat/completions` works without repeating the suffix. The endpoint must accept Chat Completions messages and return Chat Completions JSON or a compatible event stream. Legacy text completions and Responses use different formats.
+
+4. Choose **Authentication**. For a server that needs no key, keep **No credential**. To enter a key directly, select **API key until server restart**. Choose **Bearer token**, **api-key**, **x-api-key** or **Custom header**. A custom header sends the value as entered. For example, use `Authorization` and include the prefix yourself if the server uses another scheme. You can also select a credential configured on the server.
+5. Set any **Generation and reasoning** options. Under **Pricing and API options**, choose the token field and structured response mode the server supports. For remote workflows with a spending limit, enter both rates in USD per million tokens. Use zero only when the model is free.
+6. Select **Save model**. You can save while the provider is offline. Open the saved profile and choose **Test connection** to send one short synthetic prompt. This uses the saved settings and sends no project documents. A remote test requires confirmation and may incur a charge.
+7. Choose the model under **Model assignments** and select **Save choices**. Ask a sample question in **Playground** and open **Inspect calls**. Check tool calls and structured answers for the role you selected. The connection test only checks a text response.
+
+Use HTTPS for public servers. From Docker Desktop, `http://host.docker.internal:1234/v1` reaches a server on your computer. Private IPs and container service names can use HTTP without a key. Credentials require HTTPS outside the local computer. Keep secrets out of URLs. Query parameters are limited to API version selectors such as `api-version` and `version`.
+
+Open a saved profile to edit, duplicate or remove it. **Duplicate** lets you compare two settings for the same model. Give each version a descriptive name, such as *Short answers* and *Detailed review*. In **Evaluate → Configure**, add the other profile as a comparison writer. Saved workflows reference profiles by ID. Editing a profile affects later runs. Removing a profile leaves the past results in place and requires a new selection for future runs.
+
+| Setting | Effect |
+| --- | --- |
+| Temperature | Overrides the workflow temperature. Leave it blank to use the workflow value. Choose **Omit temperature** for servers that reject this parameter. |
+| Top k, Top p, Min p | Limit which tokens the model considers. Leave a field blank to omit it. Start by changing one setting at a time. |
+| Seed and penalties | Set a sampling seed or adjust repetition, frequency and presence penalties. The server decides which options it supports. |
+| Reasoning depth | **Provider default** sends no effort override. Choose **Off** or an effort level supported by your model. |
+| Max tokens and extra reasoning tokens | A specified maximum replaces the normal allowance for each role. Extra tokens are added when reasoning is enabled. The workflow budget still applies. |
+| Streaming | **Off** requests one complete JSON response. **On** requests server-sent events. Disable the usage option separately if a server rejects it. |
+| Structured responses | **JSON schema** requests the schema directly. **JSON object** asks for JSON and puts the schema in the prompt. **Prompt only** omits the response format field. Calder still validates the answer. |
+
+**Temporary keys** stay in the running Calder server’s memory. They are specific to your account, workspace, profile, URL and header. Re-enter the key after restarting the server, duplicating the profile or changing its destination or header. Use a server credential for separate worker processes or a persistent setup.
+
+**Server credentials** stay outside the browser and saved run reports. For a custom provider, add a binding to your private `.env` beside `compose.yaml`. Replace these placeholders with the actual API base URL and key. Use a distinct binding name for each endpoint. Never commit this file.
+
+```dotenv
+CALDER_MODEL_KEYS_JSON='{"gateway":{"label":"Team gateway","base_url":"https://api.example.com/v1","api_key":"replace-with-your-private-key"}}'
+```
+
+Restart the Python process or run `docker compose up -d --wait workspace` after changing server credentials. The **Team gateway** entry only works with the matching request URL. To bind a key to a custom path, use the full URL in `base_url` and add `"url_mode":"exact"`. For a raw key header, add `"auth_header":"api-key","auth_scheme":"raw"`. The default is a Bearer token in `Authorization`. Adding or changing a model in Studio requires no server restart.
 
 ### Docker Desktop and LM Studio
 
@@ -71,11 +113,11 @@ New runs can make model calls. A failed chain remains available in the current v
 2. Start the [Docker workspace](../README.md#quick-start). After updating an existing install, run `docker compose up -d --build --wait workspace` from the project folder. Use the same Compose project as before.
 3. Open **More → Settings → Models**. Look for the chat model under LM Studio. Check **More → Knowledge → Vector library** for the embedding model. If LM Studio started late, wait ten seconds and refresh.
 
-Calder uses Docker Desktop’s `host.docker.internal` address. It looks for a single loaded instance of each kind. If none is loaded, it uses the sole installed model of that kind. LM Studio may load that model on first use. If there are several candidates, choose an identifier explicitly. If the server is unavailable, you can work offline.
+Calder uses Docker Desktop’s `host.docker.internal` address. You can load several chat models together. Wait ten seconds and refresh **Settings → Models**. Use **Test connection** to list them, then choose a primary model if you want a default for local chat or HyDE. With several chat models and no primary, assign each role explicitly.
 
-**Switching chat models** — With automatic discovery, load one chat model, wait ten seconds and refresh Studio. Check **Settings → Models** and choose the new model for the roles you want. For Chain Studio, choose **Chain writer** and save your choices. Runs already in progress keep their original model.
+Open a model under **Model settings**. Choose its reasoning effort, tool behavior and writer style, then select **Save model settings**. These settings apply to your projects on this server. **Provider default** leaves the corresponding option out of the request. Supported effort levels vary by model. Extra tokens increase the output allowance when reasoning is explicitly enabled or the server reports it enabled. Workflow budgets still apply.
 
-**Reasoning models** — Calder leaves the reasoning setting to LM Studio. When discovery reports reasoning enabled, Calder allows up to 2,048 additional tokens on standard chat tasks. Workflow limits still apply. If the model runs out of tokens, lower the reasoning effort in LM Studio or narrow the question. Calder rejects incomplete tool calls and keeps the model’s private reasoning out of the trace.
+**Parallel** lets a coordinator request independent tools in the same turn. For example, it can look up documents and read case facts together. A graph search that needs the lookup result must wait for it. **One at a time** limits that model to a single tool per turn. **Required** asks the coordinator to call a tool. Use it only with models that support that option.
 
 ### Use LM Studio on another computer
 
@@ -83,8 +125,8 @@ Calder uses Docker Desktop’s `host.docker.internal` address. It looks for a si
 2. In **More → Settings → Models → LM Studio connection**, enter the **Address** and **Port** separately. For example, enter `192.168.1.25` and `1234`. Leave out `http://`, brackets and `/v1`. Use your own server’s address.
 3. Select **HTTP** or **HTTPS**. HTTP sends data unencrypted. Use it only on a trusted private network. Public IPs require HTTPS and a certificate valid for that IP.
 4. Choose **Test connection**. Calder reads the model list without sending your records. Check that you see the intended model. If the check fails, verify the IP, port, protocol and network access. The built-in connection expects LM Studio’s `/api/v1/models` endpoint without authentication.
-5. Leave network embeddings off for chat alone. To use the server for vector search or semantic memory, allow it to receive queries, document text and notes. Choose **Save connection** and confirm the destination. Calder checks the server again before changing the address.
-6. Under **Model assignments**, select **Remote · LM Studio** for the roles you want and choose **Save choices**. Try a question in Playground and [inspect the calls](#check-which-model-ran). Remote chat requires explicit selection. HyDE and watched folders remain local-only.
+5. Leave **Allow network retrieval** off for chat alone. To use the server for vector search or semantic memory, load one embedding model and allow it to receive queries, document text and notes. On a trusted private network this also permits HyDE to send questions to the chat model when you select that option. Choose **Save connection** and confirm the destination.
+6. Under **Model assignments**, select **Remote · LM Studio** for the roles you want and choose **Save choices**. Try a question in Playground and [inspect the calls](#check-which-model-ran). Remote chat requires explicit selection. Watched folders remain local-only.
 
 Your saved address applies to all five projects for your browser identity or signed-in account. It survives a container restart. Reload other open tabs after changing servers. **Use server default** clears your override. In deployments with accounts, only administrators with model access can change their own connection.
 
@@ -100,7 +142,9 @@ CALDER_LM_STUDIO_DISCOVER=1
 CALDER_LM_STUDIO_NETWORK_EMBEDDINGS=0
 ```
 
-Set `CALDER_LM_STUDIO_NETWORK_EMBEDDINGS=1` only if you want the network server to receive text for embeddings. You can pin the default chat and embedding IDs with `CALDER_MODEL` and `CALDER_EMBED_MODEL`. Set `CALDER_LM_STUDIO_DISCOVER=0` to use only pinned models. A connection saved in Studio uses discovery at its own address and takes precedence over these defaults.
+Set `CALDER_LM_STUDIO_NETWORK_EMBEDDINGS=1` only if you want the network server to receive text for embeddings and, on a trusted private network, questions for HyDE. For Nomic pair scoring, also set `CALDER_RERANK_MODEL=nomic-pairs` and load a Nomic embedding model.
+
+You can pin the default chat and embedding IDs with `CALDER_MODEL` and `CALDER_EMBED_MODEL`. Set `CALDER_LM_STUDIO_DISCOVER=0` to use only pinned models. A connection saved in Studio uses discovery at its own address and takes precedence over these defaults.
 
 Run `docker compose up -d --wait workspace` after editing `.env`, or restart your Python process. Reload Studio. Saved offline choices stay offline.
 
@@ -132,11 +176,11 @@ Both servers can be available together. Set both variables before launching Cald
 
 ### Decide which step uses the model
 
-Open **More → Settings → Models**. For the simplest first test, select **All offline**, assign a model to **Writer** alone and choose **Save choices**. Stay in this project and browser tab. A fresh project can default to the first configured local model.
+Open **More → Settings → Models**. For the simplest first test, select **All offline**, assign a model to **Writer** alone and choose **Save choices**. Stay in this project and browser tab. For Chain Studio, select **Chain writer** separately.
 
 | Role | What the model does | What it needs |
 | --- | --- | --- |
-| Coordinator | Requests a permitted tool. Calder checks its arguments and returns a result with the call ID. | Native tool calling |
+| Coordinator | Requests permitted tools. Calder checks dependencies and returns a result for each call ID. | Native tool calling |
 | Writer | Drafts an answer from numbered sources. A failed check can trigger a repair using the original excerpts. | Streaming and structured output |
 | Reviewer | Checks which claims the sources support. A failed citation check still blocks the answer. | Structured output |
 | Chain writer | Answers from the passages selected by the product Ask chain. Case facts appear separately. | Its own model selection and structured output |
@@ -149,9 +193,33 @@ Open **More → Settings → Models**. For the simplest first test, select **All
 
 A missing record can stop a run before it reaches the writer. A saved report always shows the settings used at the time. **0 model calls** means no recorded request. **USD 0** can mean a local model ran at zero API cost. Calder counts reused steps once. Unknown token usage or prices can leave costs incomplete. Hardware and unsaved attempts are excluded.
 
+### Connect Cerebras
+
+1. Pick a model ID your account can access from the [Cerebras model catalog](https://inference-docs.cerebras.ai/models/overview). Check that it supports the [Chat Completions options](https://inference-docs.cerebras.ai/api-reference/chat-completions) needed for its role.
+2. Add `CEREBRAS_API_KEY=your-private-key` to the server’s private `.env`. Restart the Python server or run `docker compose up -d --wait workspace`. Keep the key out of Git.
+3. Open **Settings → Models → Add model**. Select **Server · Cerebras** under **Authentication** to fill in the base URL. Under **Pricing and API options** choose **max_completion_tokens**. Enter the display name, model ID and, for budgeted workflows, the model’s input and output rates under **Pricing and API options**. Choose the generation options the model supports and save.
+4. Assign the model to **Writer** and select **Save choices**. Try a sample question in **Playground**. Review the confirmation before sending evidence to the provider, then open **Inspect calls** to verify the model and usage.
+
+To define several models on the server instead, set `CALDER_CEREBRAS_MODELS` to their comma-separated IDs. The optional `CALDER_CEREBRAS_INPUT_PER_MILLION` and `CALDER_CEREBRAS_OUTPUT_PER_MILLION` values apply to that entire list. Use manual profiles for individual rates.
+
+### Choose a workflow strategy
+
+In **Builder**, open the workflow graph and choose **Run settings**. Assign the models, choose a **Reasoning strategy** and check the call, token and cost limits. The strategy controls how models collaborate. Each model’s reasoning effort is a separate setting.
+
+| Strategy | How the answer is produced |
+| --- | --- |
+| Direct | The writer drafts from the evidence. With no writer, Calder returns excerpts. |
+| Plan and answer | A coordinator plans lookups and the writer uses that plan to cover each part of the question. |
+| Reflect and revise | A critic checks the first draft and the writer revises it. The writer can also serve as critic. |
+| Debate | Two to four profiles draft concurrently. A critic identifies disagreements and the writer synthesizes the answer. |
+| Evidence consensus | A record needs support from a strict majority of the checked drafts. The writer can cite only those records. With no majority, Calder abstains. Two configurations of one model can share the same errors. Agreement on sources does not prove a claim. |
+| Route to one model | Pick a writer and alternatives. Route by question complexity, enabled reasoning, measured project latency or estimated cost. The selected model also handles any repair. |
+
+With two participants, debate needs four calls for drafting, critique and synthesis. A model planner, review or repair can add calls. Check **Inspect trace** for the actual requests. Choose **Save version** to run the same graph in **Playground** or **Evaluate**. For a fair comparison, run two versions on the same reviewed questions and inspect errors, citations, time and usage. Frozen evaluations exclude live project memory and feedback-based rerouting.
+
 ### Additional providers
 
-Set `CALDER_PROVIDERS_JSON` to an array of server profiles. Each endpoint must implement Chat Completions at `base_url/chat/completions`. Choose a model that supports streaming, the structured output format for its role and native tool calls for the coordinator. This example uses a placeholder host and illustrative rates.
+Set `CALDER_PROVIDERS_JSON` to an array of server profiles. Use `base_url` for an API base. For a complete request URL, also set `"url_mode":"exact"`. Each profile can set `auth_header`, `auth_scheme` and `output_mode` (`schema`, `json` or `prompt`). Choose a model that supports the structured output format for its role and native tool calls for the coordinator. Set `stream` to `false` if the server requires a single JSON response. This example uses a placeholder host and illustrative rates.
 
 ```powershell
 $env:CALDER_PROVIDERS_JSON = @'

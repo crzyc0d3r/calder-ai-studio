@@ -8,7 +8,7 @@ from unittest.mock import patch
 from calder import evidence, neural, usage
 from calder.evaluation import audit
 from calder.experiments import evaluate_one, run_experiment
-from calder.runtime import Team, configuration
+from calder.runtime import Team, configuration, excerpts
 from research import investigate, scope
 
 DOCS = [
@@ -28,6 +28,126 @@ def both(question, case=SNAPSHOT, **settings):
     agent = Team(case["docs"], facts=case["facts"]).run(question, settings)
     chain = investigate("atlas", question, case, settings)
     return agent, chain
+
+
+class RecordSelectionTests(unittest.TestCase):
+    def setUp(self):
+        self.right = dict(id="JOB-85", title="Sumac repair estimate",
+                          text="Sumac repairs under JOB-85 cost £140 only after inspection.")
+        self.other = dict(id="JOB-62", title="Maple repair estimate",
+                          text="Maple repairs under JOB-62 cost £220 only after delivery.")
+        self.policy = dict(id="REF-2", title="Sumac refund policy",
+                           text="Accounting approves Sumac refunds under REF-2.")
+        self.sources = [self.other, self.right, self.policy]
+        self.question = "I heard Sumac repairs cost £220. What fee and condition are on file?"
+
+    def test_price_correction_follows_customer_even_if_the_distractor_ranks_first(self):
+        for q in (self.question, self.question.lower(), self.question.replace("£220", "£199")):
+            with self.subTest(q=q):
+                self.assertEqual(evidence.guard(q, self.sources, 1), [self.right])
+                selected = evidence.select(q, self.sources, facts="Maple total £220.")
+                self.assertEqual([doc["id"] for doc in selected], ["JOB-85"])
+                repaired = excerpts(q, self.sources)
+                self.assertEqual(repaired, self.right["text"]+" [2]")
+                self.assertTrue(audit(repaired, self.sources)["passed"])
+                self.assertFalse(evidence.answer_gaps(q, repaired, self.sources, {2}))
+                self.assertTrue(evidence.answer_gaps(q, self.other["text"]+" [1]", self.sources, {1}))
+                self.assertTrue(evidence.answer_gaps(q, repaired+"\n"+self.policy["text"]+" [3]",
+                                                    self.sources, {2,3}))
+
+    def test_contract_stress_questions_use_only_the_requested_records(self):
+        from calder.challenges import fixture
+        from calder.suites import checked_cases
+        data = fixture()
+        cases = checked_cases(data["cases"],data["docs"])
+        # Exercise all reported prices, including the one with no competing
+        # quote. Keep a two-document question and an absent order as controls.
+        sample = [c for c in cases if c["kind"]=="false premise"]
+        sample.extend(next(c for c in cases if c["kind"]==kind) for kind in ("multi-hop","missing"))
+        snapshot = dict(SNAPSHOT, docs=list(reversed(data["docs"])))
+        report = run_experiment(snapshot,sample,dict(modes=["hybrid","lexical","dense","graph"],
+                                                     config=dict(evidence=ADVANCED),chain=True))
+        self.assertEqual(len(report["methods"]),5)
+        for method in report["methods"]:
+            for row in method["rows"]:
+                with self.subTest(method=method["mode"], question=row["question"]):
+                    self.assertTrue(row["completed"],row["issues"])
+                    self.assertCountEqual(row["citations"],row["expected"])
+
+    def test_unsupported_record_and_incomplete_answer(self):
+        self.assertEqual(evidence.select(self.question, [self.other]), [])
+        self.assertEqual(excerpts(self.question, [self.other]), "")
+        direct = "What fee applies to Sumac repairs?"
+        self.assertEqual(evidence.select(direct, [self.other]), [])
+        self.assertTrue(evidence.subject_mismatch(direct, self.other["text"], [self.other]))
+        for answer in ("Sumac JOB-62 costs £220 only after delivery.", "Sumac costs £140.",
+                       "Sumac repairs require inspection.", "£220 only after delivery."):
+            with self.subTest(answer=answer):
+                self.assertTrue(evidence.answer_gaps(self.question, answer+" [2]", self.sources, {2}))
+        for answer in ("Sumac JOB-62 costs £140 after inspection.", "£140 after inspection."):
+            self.assertEqual(evidence.subject_mismatch(self.question, answer, self.sources), "JOB-62" in answer)
+
+    def test_one_document_can_contain_two_customers_even_at_the_same_price(self):
+        same_price = self.other["text"].replace("220", "140")
+        correct = self.right["text"]
+        for text in (correct+" "+same_price, same_price+" "+correct):
+            doc = dict(id="LEDGER", title="Repairs", text=text)
+            for advanced in (False,True):
+                selected, = evidence.select(self.question, [doc], options=dict(advanced=advanced))
+                self.assertEqual(selected["text"], correct)
+                self.assertEqual(text[selected["start"]:selected["end"]], correct)
+            self.assertEqual(excerpts(self.question,[doc]), correct+" [1]")
+            for wrong in (same_price, correct.replace("Sumac", "Maple")):
+                self.assertTrue(evidence.answer_gaps(self.question,wrong+" [1]",[doc],{1}))
+            self.assertFalse(evidence.answer_gaps(self.question,correct+" [1]",[doc],{1}))
+
+    def test_amount_lookups_and_comparisons_keep_their_meaning(self):
+        for q in ("I heard the repair costs £220. Is that correct?",
+                  "I was quoted fees under £220. Which jobs qualify?"):
+            self.assertEqual(evidence.verification_question(q), q)
+        for q in ("Which repairs cost £220?", "Which jobs have fees under £220?",
+                  "What are the fees for Maple and Sumac repairs?"):
+            self.assertEqual(evidence.verification_question(q), q)
+            self.assertEqual(len(evidence.select(q, self.sources[:2])), 2)
+        separate = dict(id="TERMS",title="Sumac payment terms",text="Sumac must pay after inspection.")
+        self.assertEqual(evidence.relevant_sources(self.question, [self.right, separate]),[self.right, separate])
+
+    @patch.dict(os.environ, ENV | {"CALDER_MODEL":"any-model"})
+    @patch("calder.providers.policy", lambda key: {"writer_mode":"quote"})
+    def test_chain_single_sentence_decision_preserves_citations_and_can_abstain(self):
+        snapshot = dict(SNAPSHOT,docs=self.sources)
+        for choice in (True, False):
+            with self.subTest(choice=choice), patch("calder.providers.chat",
+                    return_value=dict(content=json.dumps(dict(quote=choice)))) as chat:
+                result = investigate("atlas",self.question,snapshot,dict(model=True,profile="lmstudio"))
+                self.assertEqual(result["status"], "answered" if choice else "abstained")
+                self.assertEqual(result["evidence"]["cited"], ["JOB-85"] if choice else [])
+                self.assertEqual(result["evidence"]["offered"], ["JOB-85"])
+                self.assertNotIn("220",chat.call_args.args[1][-1]["content"])
+                if choice:
+                    self.assertEqual(result["claims"], [dict(text=self.right["text"], citations=[1])])
+
+    @patch.dict(os.environ, ENV)
+    def test_agent_reviews_a_correction_and_preserves_the_original_question(self):
+        from calder.local import complete
+        prompts = []
+        def infer(profile, messages, **kwargs):
+            payload = json.loads(messages[-1]["content"])
+            prompts.append(payload)
+            if "claims" not in payload:
+                return dict(content=json.dumps(dict(claims=[dict(text=self.other["text"],citations=[1])])))
+            return dict(content=json.dumps(dict(supported=True,unsupported=[])))
+
+        with patch("calder.providers.chat",side_effect=infer):
+            state = Team(self.sources,inference=complete).run(self.question,dict(
+                order=["search"],model=True,models=dict(coordinator="",writer="lmstudio",reviewer="lmstudio")))
+        self.assertEqual(state["question"], self.question)
+        self.assertEqual(["claims" in p for p in prompts], [False, True])
+        for payload in prompts:
+            self.assertNotIn("220", payload["question"])
+            self.assertEqual(payload["evidence"],[dict(ref=1,text=self.right["text"])])
+        self.assertEqual(state["answer"], self.right["text"]+" [1]")
+        self.assertIn("repair", [step["key"] for step in state["events"]])
 
 
 class SharedEvidenceTests(unittest.TestCase):
@@ -246,6 +366,17 @@ class RevenueRegressionTests(unittest.TestCase):
 
 @patch.dict(os.environ, ENV)
 class ModelRetrievalTests(unittest.TestCase):
+    def test_embedding_timeout_identifies_the_call_in_both_reports(self):
+        with patch("calder.neural.HTTPConnection") as client:
+            client.return_value.getresponse.side_effect = TimeoutError("private-server-name")
+            report = run_experiment(SNAPSHOT,[dict(id="one",question=QUESTION,expected=["SHIP"],kind="direct")],
+                                    dict(modes=["hybrid"],chain=True,config=dict(evidence=NEURAL)))
+        self.assertEqual(report["execution"]["failed"],2)
+        for method in report["methods"]:
+            row, = method["rows"]
+            self.assertIn("embedding request timed out",row["issues"][0])
+            self.assertNotIn("private-server-name",str(row))
+
     def test_an_unconditional_draft_cannot_be_returned_from_either_path(self):
         clause = "The callout is free only when the signed service addendum is on file."
         docs = [dict(id="CALL",title="Callout cost",text=clause)]
