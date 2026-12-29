@@ -129,7 +129,7 @@ def transfer(path, schema, *, apply=False, account_source=None, account_schema=N
             available = [r[0] for r in db.execute(
                 """SELECT tablename FROM pg_tables WHERE schemaname=current_schema()
                    AND tablename <> 'schema_migrations' ORDER BY tablename""")]
-            if set(tables) - (set(available) - {'usage_identity', 'activity_identity'}):
+            if set(tables) - (set(available) - {'usage_identity', 'activity_identity', 'library_sources'}):
                 raise ValueError("Unrecognized source tables. No records imported.")
             # Prevent a concurrent first write between the empty check and verification.
             db.execute(sql.SQL("LOCK TABLE {} IN SHARE ROW EXCLUSIVE MODE").format(
