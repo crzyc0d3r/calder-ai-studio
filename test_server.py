@@ -102,6 +102,26 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(self.case["flow"]["cursor"], self.first["flow"]["cursor"])
         self.assertGreater(len(self.case["history"]), 1)
 
+    def test_revenue_investigations_use_a_separate_versioned_register(self):
+        self.open_product("revenueguard")
+        info = self.api("investigations")
+        self.assertEqual(info["cases"], [])
+        body = dict(title="December run", action="investigate", model="", files=info["sample"])
+        self.api("investigations", body, expected=403, Origin="https://foreign.invalid")
+        first = self.api("investigations", body)
+        self.assertEqual(first["total"], 370125)
+        self.assertEqual(set(first["fingerprints"]), set(first["files"]))
+        self.assertEqual(self.api("state"), self.first)
+        url = "investigations?id=" + first["id"]
+        self.assertEqual(self.api(url), first)
+        self.assertEqual(self.http(self.base + "api/" + url)[0], 422)
+        edit = dict(id=first["id"], revision=1, action="dismiss", order="NL-104", note="Fee under review")
+        self.assertEqual(self.api("investigations", edit)["total"], 240100)
+        self.api("investigations", edit, expected=422)
+        self.assertEqual(self.api(url + "&revision=1"), first)
+        self.assertEqual(self.api("investigations")["cases"][0]["revision"], 2)
+        self.assertEqual(self.http("/bidforge/api/investigations", body, self.cookie)[0], 404)
+
     def test_bidforge(self):
         self.open_product("bidforge")
         self.reject("approve", id="4.2")

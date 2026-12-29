@@ -129,13 +129,19 @@ class Workspace(BaseHTTPRequestHandler):
         slug, _, resource = path.lstrip("/").partition("/")
         if slug in PRODUCTS:
             operations.require_product(self.user,slug)
+        investigation = slug == "revenueguard" and slug in PRODUCTS and resource == "api/investigations"
+        if investigation:
+            from revenueguard import audits
+            if self.command != "POST":
+                return self.send(audits.get(DB, self.user, urlsplit(self.path).query))
         if self.command == "POST":
             if self.headers.get("Origin","http://"+host) != "http://"+host:
                 raise Problem(403,"Open this page in the local workspace.")
-            if slug not in PRODUCTS or resource not in ("api/action","api/ask","api/run","api/extract"):
+            if not investigation and (slug not in PRODUCTS or resource not in ("api/action","api/ask","api/run","api/extract")):
                 raise Problem(404,"Unknown command.")
             n = int(self.headers.get("Content-Length","-1"))
-            if not 0 <= n <= (5_000_000 if resource=="api/extract" else 1_000_000):
+            limit = 12 * 1024**2 if investigation else (5_000_000 if resource=="api/extract" else 1_000_000)
+            if not 0 <= n <= limit:
                 raise Problem(413,"Choose a smaller file.")
             raw = self.rfile.read(n)
             if resource == "api/extract":
@@ -145,6 +151,8 @@ class Workspace(BaseHTTPRequestHandler):
             body = json.loads(raw)
             if not isinstance(body,dict):
                 raise Problem(422,"Expected an object.")
+            if investigation:
+                return self.send(audits.post(DB, self.user, body))
             if resource in ("api/ask","api/run"):
                 operations.guard(self.user,{"action":"run"})
                 check_selection(body)
