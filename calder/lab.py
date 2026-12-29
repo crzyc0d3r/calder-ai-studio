@@ -2,11 +2,10 @@
 from datetime import datetime, timezone
 from secrets import token_hex
 import json
-import os
 from . import storage
 import zlib
 
-from . import providers, usage, operations
+from . import lmstudio, providers, usage, operations
 from .datasets import generate
 from .suites import SuiteStore
 from .evaluation import audit, benchmark
@@ -87,7 +86,7 @@ class Workbench:
 
     def catalog(self):
         return dict(projects=self.projects, roles=ROLES, defaults=DEFAULTS,
-                    model=os.environ.get("CALDER_MODEL",""), profiles=providers.catalog(), integrated=bool(self.capture))
+                    model=lmstudio.models().chat, profiles=providers.catalog(), integrated=bool(self.capture))
 
     def snapshot(self,owner,project,key):
         """Return the current session's archived case as a chain data source."""

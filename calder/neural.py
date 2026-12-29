@@ -1,12 +1,12 @@
-"""Opt-in loopback inference for retrieval. No URL, credentials or model from the client."""
-from http.client import HTTPConnection, HTTPException
+"""Opt-in local inference for retrieval. No URL, credentials or model from the client."""
+from http.client import HTTPConnection, HTTPSConnection, HTTPException
 from ipaddress import ip_address
 import json
 import math
 import os
 from urllib.parse import urlsplit
 
-from . import providers
+from . import lmstudio, providers
 
 
 def _reranker():
@@ -28,10 +28,10 @@ def _reranker():
 
 def capabilities():
     reranker = os.environ.get("CALDER_RERANK_MODEL", "").strip()
-    embedder = os.environ.get("CALDER_EMBED_MODEL", "").strip()
+    chat, embedder = lmstudio.models()
     configured = _reranker() or (reranker == "nomic-pairs" and embedder)
     return dict(neural=embedder,
-                hyde=os.environ.get("CALDER_MODEL", "").strip(),
+                hyde=chat if lmstudio.current().local else "",
                 cross_encoder=reranker if configured else "")
 
 
@@ -42,7 +42,8 @@ def _post(url, body, task):
 
 
 def _dispatch(url, body, task):
-    connection = HTTPConnection(url.hostname, url.port, timeout=60)
+    client = HTTPSConnection if url.scheme == "https" else HTTPConnection
+    connection = client(url.hostname, url.port, timeout=60)
     try:
         connection.request("POST", url.path or "/", json.dumps(body).encode(),
                            {"Content-Type": "application/json", "Accept": "application/json"})
@@ -57,7 +58,7 @@ def _dispatch(url, body, task):
             raise ValueError()
         return data
     except (ValueError, HTTPException, OSError, RecursionError, OverflowError):
-        raise ValueError(f"Local {task} failed. Check its model ID and loopback server.") from None
+        raise ValueError(f"Model request for {task} failed. Check the model ID and server.") from None
     finally:
         connection.close()
 
@@ -81,12 +82,15 @@ def _ordered(rows, n, key):
 
 def vectors(texts, model):
     """Normalize vectors locally. Preserve batch order even if inference is parallel."""
+    config = lmstudio.current()
+    if not config.local and not config.network_embeddings:
+        raise ValueError("Enable network embeddings in Settings → Models before sending text.")
     if not model:
-        raise ValueError("Set CALDER_EMBED_MODEL to a local embedding model.")
+        raise ValueError("Check the embedding model in Settings → Models or set CALDER_EMBED_MODEL.")
     result = []
     for start in range(0, len(texts), 16):
         batch = texts[start:start + 16]
-        response = _post(urlsplit("http://127.0.0.1:1234/v1/embeddings"),
+        response = _post(config.target._replace(path="/v1/embeddings"),
                          dict(input=batch, model=model), "embedding")
         for v in _ordered(response.get("data"), len(batch), "embedding"):
             if (not isinstance(v, list) or not 1 <= len(v) <= 8192 or
@@ -118,7 +122,8 @@ def hypothesis(question, model_call):
                     and p["model"] == capabilities()["hyde"]), None)
     if not profile:
         raise ValueError("HyDE requires CALDER_MODEL on a local LM Studio server.")
-    request = dict(profile=profile["id"], model=profile["model"], max_tokens=128,
+    request = dict(profile=profile["id"], model=profile["model"],
+                   max_tokens=providers.completion_limit(profile["id"],128),
                    messages=[dict(role="system", content=(
                        "Write a short hypothetical document excerpt that could answer this search query. "
                        "Use plausible terminology, two sentences at most. Do not invent amounts or identifiers. "

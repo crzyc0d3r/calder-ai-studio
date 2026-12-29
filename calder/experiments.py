@@ -81,7 +81,7 @@ def _chain_one(snapshot,case,config):
             spans.append(event["span"])
     try:
         result=investigate("evaluation",case["question"],snapshot,config,on_event=observe)
-    except ValueError:
+    except ValueError as exc:
         if not any(s["status"]=="error" for s in spans):
             raise
         # Failed chain calls still incur usage. Keep only measured metadata,
@@ -89,7 +89,8 @@ def _chain_one(snapshot,case,config):
         elapsed=round((perf_counter_ns()-started)/1e6,4)
         state=dict(method="chain",answer="",status="failed",hits=[],sources=[],
                    evidence=evidence.receipt([],[],[],config["evidence"],{}),
-                   error="The chain could not finish a step. Inspect the trace and model settings.")
+                   error=str(exc) if isinstance(exc,providers.CompletionLimit) else
+                       "The chain could not finish a step. Inspect the trace and model settings.")
         steps=[dict(key=s["kind"],agent="Chain",title=s["name"],ms=s["ms"],
                     summary=s["status"],span_id=s["id"]) for s in spans]
         return _row(case,config,state,elapsed,judge(case,state),steps,usage.measured(spans))
@@ -180,7 +181,7 @@ def _row(case,config,state,elapsed,judgment,steps,metrics):
                 recall=len(positions)/len(target) if target and not failed else None,
                 precision=len(positions)/config["limit"] if target and not failed else None,
                 mrr=(1/positions[0] if positions else 0) if target and not failed else None,
-                abstention=None if target or failed else int(not ids))
+                abstention=None if target or failed else int(state["status"]=="abstained"))
 
 
 def _methods(snapshot,body):
@@ -260,7 +261,7 @@ def _execution(rows):
 
 
 def run_experiment(snapshot,cases,body,*,saved=None,on_event=None):
-    selected=body.get("scope","draft")
+    selected=body.get("scope","reviewed" if any(c.get("review") for c in cases) else "draft")
     if selected not in ("draft","reviewed"):
         raise ValueError("Choose a label group.")
     rows=[row for row in cases if bool(row.get("review"))==(selected=="reviewed")]
@@ -306,7 +307,7 @@ def run_experiment(snapshot,cases,body,*,saved=None,on_event=None):
                             usage=usage.report(calls[first:]),execution=_execution(details)))
         if stopped:
             break
-    out=dict(scope=selected,model=model,usage_rows=calls,usage=usage.report(calls),
+    out=dict(scope=selected,provisional=selected=="draft",model=model,usage_rows=calls,usage=usage.report(calls),
              status="stopped" if stopped else "completed",planned=total,
              execution=_execution([row for result in results for row in result["rows"]]),
              questions=len(results[0]["rows"]),offset=offset,available=available,build_ms=build,methods=results)

@@ -11,6 +11,7 @@ from random import Random
 import re
 
 from .knowledge import KnowledgeGraph
+from .retrieval import concepts
 
 
 _SENTENCE = re.compile(r"[^\n]*?(?:[.!?](?=\s|$)|(?=\n|$))")
@@ -20,6 +21,44 @@ _VALUE = re.compile(
     r"[$£€]\d[\d,.]*\d|[$£€]\d|(?<![-\w])\d+(?::\d\d|\.\d+)?%?(?![\w-])"
     r"|\b(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|noon|midnight)\b")
 _GENERIC = re.compile(r"^(?:it|they|we|these|this|that|its|their|both|there|he|she)\b", re.I)
+
+
+def review_notes(cases, docs):
+    """Flag draft labels for inspection, independently of predictions or method ranks."""
+    from .evidence import missing
+
+    terms = {d["id"]: concepts(d["text"]) for d in docs}
+    sources = {d["id"]: d for d in docs}
+    notes = {}
+    for row in cases:
+        if row.get("review"):
+            continue
+        expected = row["expected"]
+        issues = []
+        if not expected:
+            issues.append("Check the full collection for an answer, including alternate wording and IDs.")
+        elif not row["reference"]:
+            issues.append("Supply a source-backed reference answer before approval.")
+        else:
+            reference = concepts(row["reference"])
+            if reference.difference(*(terms[key] for key in expected)):
+                issues.append("Some reference terms are absent from the expected sources. Check the wording and values.")
+            absent = missing(row["question"], [sources[key] for key in expected])
+            if absent:
+                issues.append("Verify the requested detail in the selected sources. No match for " + ", ".join(absent) + ".")
+            if len(expected) > 1:
+                issues.append("Confirm that every selected source is necessary and the reference answers each part.")
+            if row["kind"] == "ambiguous":
+                quoted = re.search(r'["“]([^"”]+)["”]', row["question"])
+                topic = concepts(quoted[1]) if quoted else set()
+                others = [key for key, words in terms.items() if key not in expected and topic and topic <= words]
+                if others:
+                    issues.append("Check other possible interpretations in " + ", ".join(others[:5]) + ".")
+        if issues:
+            notes[row["id"]] = issues
+    return notes
+
+
 _STATUS = re.compile(
     r"(?P<subject>.{2,100}?) (?:is|was) (?P<status>[^,.]{1,36}?) with "
     r"[$£€]\d[\d,.]* (?P<action>\w+ed) (?:under|against|for|on) (?P<ref>[\w-]+)\.?")

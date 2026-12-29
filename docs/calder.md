@@ -1,75 +1,153 @@
-# Calder AI Studio
+# Your first investigation in Studio
 
-Investigate a business question, follow its sources and replay the decision one step at a time. Follow the [quick start](../README.md#quick-start) to install the Python dependencies and start the PostgreSQL and Redis services. The standalone investigation can run without an API key or model download.
+[Home](../README.md) · [Quick start](../README.md#quick-start) · [All guides](../README.md#guides)
 
-## Start with a late shipment
+**In Studio** · SupplyPilot → Playground
 
-From the project root, run the following command.
+Suppose a dispatcher needs to deliver two machines by noon. The cheapest quote is USD 95. Can the dispatcher take it? In this exercise you will find the answer, check the source and see how Calder reached its decision. Use the original SupplyPilot sample.
 
-```sh
-python -B -m calder
-```
+[First run](#check-a-delivery-quote) · [Choose a screen](#where-to-go-next) · [Models](#connect-a-model) · [Glossary](#glossary) · [Python API](#use-the-runtime-in-python)
 
-Open the [Atlas Museum Playground](http://127.0.0.1:48851/lab/?project=atlas&view=playground) and select **Project agents**. The museum needs twelve projectors for a Friday installation. Harbor Depot has eight ready. Can a reviewer tell which parts of the answer come from the stock ledger, the supply order or the current case?
+## Check a delivery quote
 
-1. Choose **Step** to see why the coordinator picked a search method. Step once more and inspect **Recall memory**. Choose **Continue** to finish. Click a numbered citation to read its source.
-2. In **Knowledge**, select Harbor Depot. Switch between Force, Layered, Radial and Circle to see the same network from different angles. Export the current view as SVG.
-3. Open **Observability → Runs** and reopen the completed investigation. Select **BM25**, then **Fork run**. Compare the two finished runs to see which documents and timings changed. The fork uses the original records and captured memories.
-4. In **Evaluate**, check **Agent or team** and **Inference** before choosing **Save & run**. Review the recorded model calls and open a failed question to compare retrieved and expected sources. In **Claim checker** for a saved answer, change the quantity in a cited line to `999` and choose **Check claims**. The check leaves the original answer intact.
-5. Return to the current case. In **Memory**, save a procedural note containing `For freight use search=lexical`. Ask `When does standard freight leave?` in **Auto route**. Inspect the archivist's output, then the search step.
-6. Try `Where is SO-7777?`. The demo has order SO-318. The team should withhold an answer for the missing order.
+1. In **Playground**, check that the project is **SupplyPilot** and the **Run** selector shows **Project agents**. If you opened a saved run, select **Return to current case**.
+2. Enter **Which freight route meets the deadline?** Keep **Auto route** and choose **Run agents**. The first run needs no model.
+3. In **Answer**, look for **Peninsula loop**, **USD 185** and **11:20**. Select the numbered citation beside that route. Check the last stop against noon. The cheaper Consolidated run reaches its last stop at **13:05**.
+4. Choose **Evidence** to inspect the sources. **Review** shows the automated checks. A check can miss a subtle mistake, so read the passage yourself.
+5. Choose **Inspect calls**. Open the search step to see which records were available and what the step returned. The [trace viewer guide](viewer.md) explains how to follow the exchanges.
 
-![Planning, search, evidence review and repair in Calder AI](calder.svg)
+![SupplyPilot question, execution steps and cited answer in Playground](screens/playground.png)
 
-## Create your own team
+**Try changing the case.** Open **SupplyPilot** in the same browser profile and try the road closure in the [dispatch guide](../supplypilot/product.md). Ask again using the current case. Opening a saved run still shows the original route because Calder kept a copy of the records used at the time.
 
-Open **Builder → Agents** to define a role, writing style and tool permissions. Use **Builder → Workflows → Team workflows** for branches, loops, delegation and checkpoints. Open **Knowledge → Vector library** to index your sources, then review results. **Observability → Live monitor** shows live work and past requests.
+## Where to go next
 
-[Team guide](../calder/teams.md) · [Vector library and evaluations](../calder/library.md) · [MCP, workers and identity](../calder/operations.md)
+The project selector controls which records and saved work you see. On a narrow screen open **Menu** first. On a wider screen look under **More** for Knowledge, Memory, Rollout and Settings.
+
+| I want to… | Open | What to look for |
+| --- | --- | --- |
+| See what happened recently | **Overview** | Case preview, recent runs, calls, time and recorded costs |
+| Define or edit what will run | **Builder** | Agents, tools, prompts, workflows, chains and saved versions |
+| Ask one question | **Playground** | Which agent, team or chain will run, plus the answer and sources |
+| Test many questions | **Evaluate** | The target, model, [reviewed labels and draft previews](../calder/experiments.md) |
+| Understand a decision | **Observability** | **Runs** for saved work, **Traces** for steps, **Live monitor** for activity |
+| Search the records | **Knowledge** | [Connections between documents](../calder/knowledge.md) and [passage search](../calder/library.md) |
+| Find or change a note | **Memory** | [Notes and Explorer](../calder/memory.md) |
+| Follow one contract across the five apps | **Rollout** | [Shared decisions](rollout.md) across departments |
+| Choose a model or manage access | **Settings** | **Models** for assignments, **Operations** for [accounts and jobs](../calder/operations.md) |
 
 ## From Builder to a trace
 
-1. In **Builder → Agents**, create a specialist. Use **Tools** to choose sources and call order, and **Prompts** to set responsibilities and writing instructions. Save the agent. Open **Versions** to find it again or edit a copy.
-2. Select **Open in Playground**, ask a question and run the selected version. Choose **Evaluate** to check that version against a collection of frozen cases. The selection also follows you to the product’s **Ask agent** panel in the same project and browser tab.
-3. Under **Observability → Runs**, open the workflow run. Inspect calls, handoffs, citations and token counts in **Traces**. Choose **Open in Builder** to return to the workflow.
+You can start with the built-in project agents. Open Builder when you need to change what they do or create your own.
 
-**Builder → Workflows** has three editors. Use **Builder → Workflows → Team workflows** for branching and delegation, **Project agents** for the built-in investigation order, and **Evidence graph** for parallel investigations and review. In an evidence graph, open **Run settings** to change the model or prompt and compare two runs on the same snapshot.
+| What you need | Where to build it | Example |
+| --- | --- | --- |
+| A single specialist | [Agents](../calder/teams.md), then **Tools** and **Prompts** | Check delivery quotes using only the allowed documents. |
+| Several people or agents taking turns | [Workflows → Team workflows](../calder/teams.md) | A planner proposes a route and a reviewer approves it. |
+| A different search order for the built-in agents | **Workflows → Project agents** | Try document search before following links between records. |
+| Several searches that feed one answer | [Workflows → Evidence graph](../calder/designer.md) | Compare two searches and send the combined evidence for review. |
+| A repeatable sequence to answer a question | [Chains](chains.md) | Search, filter and supply up to three passages to the writer. |
 
-[Evidence graphs and memory](../calder/designer.md) · [Shared retrieval and citations](../calder/evidence.md) · [Accounts, connectors and workers](../calder/operations.md)
+Save an agent or workflow, then choose **Open in Playground**. Run it once and check the version in **Observability → Runs**. A saved version keeps its own settings. To test a revision, save and select the new version. Teams keep their original specialists until you update the steps that use them.
 
-For local neural retrieval, load a suitable embedding model in LM Studio. Before starting the server, set `CALDER_EMBED_MODEL` to its identifier. The optional `CALDER_RERANK_MODEL` value `nomic-pairs` trains a small local ranking head from title and passage pairs. A separately hosted cross-encoder can be configured instead. Select the desired options under **Evidence selection**. Previewing a case stays offline.
+For a chain, use **Open in Playground** or **Use in Evaluate** to apply the current draft. The same project and browser tab carry the selection to **Ask agent**. Trial notes stay out of the product and saved evaluations. For an older single-passage chain, open **Compose the answer → Max passages for the writer** to change the limit.
 
-## Trace a conversation
+### Repeat a run without changing the records
 
-In **Playground**, select **Project agents**, choose **Run agents**, then **Inspect calls**. Select a handoff or tool to see the exact request and response. Use **Sequence** to see measured message order or **Trace** to search requests, responses and errors. Switch to **Raw JSON** for the complete selected record. Model calls show the submitted messages and any token counts reported by the provider.
+- **Replay** steps through recorded events without making new calls.
+- **Fork run** runs again on a saved copy. Change one setting, such as the search method, so you can explain the difference.
+- **Rerun from step** reuses earlier results and timings and runs the remaining steps again. Some older records only support starting over.
+- **Run chain on snapshot** uses the saved agent sources and case facts. In the other direction, **Run project agents** in a chain trace uses the same question, eligible sources, trial passages, facts and checks with the agents’ own search settings and project memory.
 
-**Rerun from step** starts a new agent run at the selected checkpoint. The trace marks reused steps and includes their original timings. Older snapshots may only support restarting from step one. **Run chain on snapshot** runs the default chain against the archived agent sources and case facts. **Builder → Chains** lets you change filters, ranking and the response template.
-
-To go the other way, open **Playground**, select **Product Ask chain** and choose **Run chain**. Choose **Inspect trace** and then **Run project agents** in the inspector. The agents receive the same question, eligible library, trial passages, facts and checks. They use their own retrieval settings and project memory. A chain that fails remains inspectable in the browser until you switch runs. Only completed chains enter history.
+New runs can make model calls. A failed chain remains available in the current view until you switch runs. Only completed chains enter history.
 
 ## Connect a model
 
-Load a model in LM Studio, start its local server on port 1234, then start Calder from the same PowerShell session in which you set the model ID. Substitute the identifier reported by your server.
+**Offline** uses local rules and source excerpts. To generate answers with a large language model (LLM), start a model server separately. Calder includes no model weights. You can still use search, citations, traces and evaluations offline.
+
+### Docker Desktop and LM Studio
+
+1. In LM Studio on your computer, load one chat model and start the local server on port `1234`. For neural search, install an embedding model too.
+2. Start the [Docker workspace](../README.md#quick-start). After updating an existing install, run `docker compose up -d --build --wait workspace` from the project folder. Use the same Compose project as before.
+3. Open **More → Settings → Models**. Look for the chat model under LM Studio. Check **More → Knowledge → Vector library** for the embedding model. If LM Studio started late, wait ten seconds and refresh.
+
+Calder uses Docker Desktop’s `host.docker.internal` address. It looks for a single loaded instance of each kind. If none is loaded, it uses the sole installed model of that kind. LM Studio may load that model on first use. If there are several candidates, choose an identifier explicitly. If the server is unavailable, you can work offline.
+
+**Switching chat models** — With automatic discovery, load one chat model, wait ten seconds and refresh Studio. Check **Settings → Models** and choose the new model for the roles you want. For Chain Studio, choose **Chain writer** and save your choices. Runs already in progress keep their original model.
+
+**Reasoning models** — Calder leaves the reasoning setting to LM Studio. When discovery reports reasoning enabled, Calder allows up to 2,048 additional tokens on standard chat tasks. Workflow limits still apply. If the model runs out of tokens, lower the reasoning effort in LM Studio or narrow the question. Calder rejects incomplete tool calls and keeps the model’s private reasoning out of the trace.
+
+### Use LM Studio on another computer
+
+1. Start LM Studio on the model computer. Confirm its server accepts connections from the computer running Calder. Load one chat model. Keep access limited to the machines you trust.
+2. In **More → Settings → Models → LM Studio connection**, enter the **Address** and **Port** separately. For example, enter `192.168.1.25` and `1234`. Leave out `http://`, brackets and `/v1`. Use your own server’s address.
+3. Select **HTTP** or **HTTPS**. HTTP sends data unencrypted. Use it only on a trusted private network. Public IPs require HTTPS and a certificate valid for that IP.
+4. Choose **Test connection**. Calder reads the model list without sending your records. Check that you see the intended model. If the check fails, verify the IP, port, protocol and network access. The built-in connection expects LM Studio’s `/api/v1/models` endpoint without authentication.
+5. Leave network embeddings off for chat alone. To use the server for vector search or semantic memory, allow it to receive queries, document text and notes. Choose **Save connection** and confirm the destination. Calder checks the server again before changing the address.
+6. Under **Model assignments**, select **Remote · LM Studio** for the roles you want and choose **Save choices**. Try a question in Playground and [inspect the calls](#check-which-model-ran). Remote chat requires explicit selection. HyDE and watched folders remain local-only.
+
+Your saved address applies to all five projects for your browser identity or signed-in account. It survives a container restart. Reload other open tabs after changing servers. **Use server default** clears your override. In deployments with accounts, only administrators with model access can change their own connection.
+
+### Set the server default
+
+Docker Desktop uses `host.docker.internal` for LM Studio on the same computer. Python uses `127.0.0.1`. To change the default for users without an override, add the settings you need to the private `.env` file next to `compose.yaml`. Keep the existing passwords. For example, to use a private network server with automatic model discovery, replace this example IP.
+
+```dotenv
+CALDER_LM_STUDIO_HOST=192.168.1.25
+CALDER_LM_STUDIO_PORT=1234
+CALDER_LM_STUDIO_SCHEME=http
+CALDER_LM_STUDIO_DISCOVER=1
+CALDER_LM_STUDIO_NETWORK_EMBEDDINGS=0
+```
+
+Set `CALDER_LM_STUDIO_NETWORK_EMBEDDINGS=1` only if you want the network server to receive text for embeddings. You can pin the default chat and embedding IDs with `CALDER_MODEL` and `CALDER_EMBED_MODEL`. Set `CALDER_LM_STUDIO_DISCOVER=0` to use only pinned models. A connection saved in Studio uses discovery at its own address and takes precedence over these defaults.
+
+Run `docker compose up -d --wait workspace` after editing `.env`, or restart your Python process. Reload Studio. Saved offline choices stay offline.
+
+### Python and LM Studio or Ollama
+
+1. Follow the [Python setup](reference.md#run-the-app-with-python). Leave PostgreSQL and Redis running. Stop the Python web server with **Ctrl+C** before restarting it.
+2. In LM Studio, load a model and start its local server on port `1234`. Alternatively, start Ollama on port `11434` with an installed model. Copy the exact model ID or tag.
+3. In the same terminal where you will run Calder, use **one** of the settings below. Replace the example value. Then start Calder.
+
+**Windows PowerShell**
 
 ```powershell
 $env:CALDER_MODEL = 'your-loaded-model-id'
-python -B -m calder
+python -B run.py
 ```
 
-For Ollama on port 11434, set `CALDER_OLLAMA_MODEL` to a model tag. Both servers can be configured together. The integrated suite starts with `python -B run.py`. The standalone command above starts only Calder. Restart the application after changing the environment. Model weights are separate.
+For Ollama, replace the first line with `$env:CALDER_OLLAMA_MODEL = 'your-installed-model-tag'`.
 
-In **Settings → Models**, choose a profile for each role and select **Save choices**. The first configured local model is the initial selection for new Studio runs. **All offline** followed by **Save choices** restores rule-based scheduling and source excerpts. Choices apply to this project in this tab. A paused run keeps its original settings. Opening a preview never starts inference.
+**macOS or Linux with Bash or Zsh**
 
-In **Evaluate**, select **Project agents** and **Inference → Project models** to use those assignments. Choose **Offline** to run a baseline, or use one profile for the coordinator, writer and reviewer. The selection stays in effect across runs. Saved agents, team workflows and evidence graphs use the models and tools from the specific version you select. A saved report describes the run that produced it, even after you change the settings for the next run.
+```sh
+export CALDER_MODEL='your-loaded-model-id'
+python -B run.py
+```
 
-| Role | What to inspect |
-| --- | --- |
-| Coordinator | Requests a permitted function through native tool calling. Calder checks the name and arguments, executes the tool and returns the result with its call ID. |
-| Writer | Streams a draft of structured claims with numbered citations. A failed citation check can trigger a repair using source excerpts. |
-| Reviewer | Examines the claims against selected evidence. A model cannot override a failed citation check. |
-| Chain writer | Uses passages selected by the chain. Case facts remain separate from generated claims. |
+For Ollama, replace the first line with `export CALDER_OLLAMA_MODEL='your-installed-model-tag'`.
 
-Open **Inspect calls** to follow requests, tool results, draft text and review decisions. **Settings → Models** totals saved calls for the current browser session and project, with input and output tokens by role. Reused steps count once. API costs use configured USD rates per million tokens. Missing usage or rates can make a total unknown. Local presets use zero API rates. The estimate excludes hardware and unsaved attempts.
+Both servers can be available together. Set both variables before launching Calder. Restart the Python server when the variables change. For the standalone museum case, use `python -B -m calder` instead of `python -B run.py`.
+
+### Decide which step uses the model
+
+Open **More → Settings → Models**. For the simplest first test, select **All offline**, assign a model to **Writer** alone and choose **Save choices**. Stay in this project and browser tab. A fresh project can default to the first configured local model.
+
+| Role | What the model does | What it needs |
+| --- | --- | --- |
+| Coordinator | Requests a permitted tool. Calder checks its arguments and returns a result with the call ID. | Native tool calling |
+| Writer | Drafts an answer from numbered sources. A failed check can trigger a repair using the original excerpts. | Streaming and structured output |
+| Reviewer | Checks which claims the sources support. A failed citation check still blocks the answer. | Structured output |
+| Chain writer | Answers from the passages selected by the product Ask chain. Case facts appear separately. | Its own model selection and structured output |
+
+### Check which model ran
+
+1. Return to **Playground → Project agents** and repeat the delivery question. Opening the preview alone makes no model call.
+2. Choose **Inspect calls** and open the writer’s request. Check the model name and the returned text. **Settings → Models** summarizes saved calls and token counts by role.
+3. For **Evaluate**, check **Agent or team** and **Inference**. With **Project agents**, choose **Project models** for your assignments, one profile for all agent roles, or **Offline** for a comparison. A saved version uses its own settings. For chains, check **Chain writer** separately.
+
+A missing record can stop a run before it reaches the writer. A saved report always shows the settings used at the time. **0 model calls** means no recorded request. **USD 0** can mean a local model ran at zero API cost. Calder counts reused steps once. Unknown token usage or prices can leave costs incomplete. Hardware and unsaved attempts are excluded.
 
 ### Additional providers
 
@@ -90,7 +168,38 @@ $env:CALDER_PROVIDERS_JSON = @'
 '@
 ```
 
-Keep the actual credential in the named environment variable on the server. Only loopback endpoints may use HTTP. Remote endpoints require HTTPS and explicit selection. Studio asks for confirmation before sending questions, selected records or tool results to a remote provider. Use synthetic data and check your provider's rates before enabling it.
+Keep the actual credential in the named environment variable on the server. Custom HTTP profiles require a loopback address. For other custom profiles use HTTPS and select the provider explicitly. Use synthetic data and check your provider's rates before enabling it.
+
+When you select your configured [private-network LM Studio connection](#use-lm-studio-on-another-computer), chat and evaluations can send questions, selected evidence and tool results without asking on every run. On a shared installation this applies only to an administrator’s personally saved connection. Studio still asks before using other remote providers, including in mixed workflows. RevenueGuard asks separately before sending uploaded evidence.
+
+For optional neural search, set `CALDER_EMBED_MODEL` to a loaded embedding model’s identifier. The `CALDER_RERANK_MODEL` setting `nomic-pairs` fits a small local model that reorders title and passage matches. A separate cross-encoder can also do this. See [Evidence selection](../calder/evidence.md) for the settings and call costs.
+
+## Glossary
+
+| Term | Meaning in Calder |
+| --- | --- |
+| Agent | A role with instructions, allowed tools and an optional model. |
+| Tool | An operation an agent can request, such as searching the documents. |
+| Chain | A sequence of steps that turns a question and records into an answer. |
+| Workflow | A set of decisions and actions. It can branch, pause or wait for approval. |
+| Retrieval | Finding the records most likely to answer a question. |
+| RAG | Retrieval-augmented generation. A model receives selected passages before writing an answer. |
+| Citation | A numbered link to the passage used to support a claim. |
+| Snapshot | A copy of the records used for a particular run. |
+| Trace | The recorded steps, inputs, outputs and timings for a run. |
+| Suite and labels | A set of test questions and the sources or answers each one should need. Generated labels require review. |
+| Abstention | The system withheld an answer because it lacked enough evidence. |
+
+## Start with a late shipment
+
+**Optional standalone demo.** If you only want to explore Studio, [prepare the Python environment and services](reference.md#run-the-app-with-python) and run `python -B -m calder`. Open **Atlas Museum** at `http://127.0.0.1:48851/lab/?project=atlas&view=playground`. This case has its own records, separate from the five business apps.
+
+1. Select **Project agents** and ask **How many projectors are ready at Harbor Depot?** Choose **Step** to follow the plan and **Continue** to finish. The stock ledger lists eight ready out of twelve ordered.
+2. In **Knowledge**, select Harbor Depot to find linked records. Try another graph layout or export the view as SVG.
+3. In **Observability → Runs**, open the saved investigation. Choose **BM25** and **Fork run**. Compare the documents and times for the two searches.
+4. In **Evaluate**, create and preview a draft suite. Inspect a saved answer in **Claim checker**. Change a cited quantity to `999` and select **Check claims**. The original answer stays intact.
+5. In **Memory**, save a procedural note with `For freight use search=lexical`. Return to the current case and ask **When does standard freight leave?** With **Auto route** selected, inspect the recall and search steps.
+6. Ask **Where is SO-7777?** Atlas has order `SO-318`. The agent should withhold an answer for the missing order.
 
 ## What runs locally
 
@@ -108,6 +217,8 @@ Keep the actual credential in the named environment variable on the server. Only
 The framework includes a [chain engine](chains.md) for composable tools, parallel branches and routes, plus a [workflow engine](graph.md) for state transitions and human approval checkpoints. These can run independently of the agent team.
 
 ## Use the runtime in Python
+
+This example runs the built-in team without a web server. From the project folder, open Python and enter the lines after `>>>` and `...`. The first question has a source. The second asks about a missing order.
 
 ```pycon
 >>> from calder.runtime import Team
@@ -139,18 +250,8 @@ Keep checkpoints on the trusted side of your application. Resume them with the s
 
 ## How to interpret a result
 
-- A review pass indicates that the text passed heuristics. A passage can share words with a question yet concern a different subject. The checker can miss contradictions and misinterpret quantities. Review the underlying records before acting.
-- The workbench targets small English collections. The embedding model combines a business vocabulary, aliases and corpus co-occurrence. Rebuild any earlier v1 index snapshots from their source text. Generated examples need independent review. Timings exclude index construction, and measurements on one project do not establish performance on other organizations’ data.
-- Use synthetic data only. Standalone mode listens on loopback and saves runs and notes to PostgreSQL schema `calder`. A browser cookie scopes data by session and project. **Observability → Runs** shows the latest 50 agent snapshots and 60 chain runs. Retired notes and older snapshots remain on disk. The database and downloaded traces can contain original text. This demo has no production identity system.
+A passing review means automated checks found no blocking issue. Read the cited records before acting. This system is designed for small English collections. It can miss contradictions and misread quantities. Rebuild any earlier v1 index snapshots from the original text. Use independently reviewed questions when comparing methods. Search timings exclude index construction.
 
-## Check your copy
+Standalone Studio stores records in PostgreSQL under the `calder` schema. The local demo separates projects and browser sessions. **Observability → Runs** shows the most recent 50 agent snapshots and 60 chain runs. Earlier runs and retired notes can remain in storage. Use synthetic records and inspect exported traces before sharing them.
 
-```sh
-python -B -m unittest test_calls test_providers test_usage test_designer test_teams test_cluster test_library test_challenges test_operations test_evidence test_comparison test_pairwise test_agent_models test_team_calls test_studio_bridge test_calder_runtime test_retrieval test_knowledge test_memory test_lab test_graph test_chain test_datasets test_judging test_experiments test_target_eval test_launch
-python -B -m doctest docs/calder.md docs/graph.md docs/chains.md calder/memory.md calder/experiments.md calder/retrieval.md calder/evidence.md
-node --test test_graph_layout.js test_graph_model.js
-```
-
-The browser uses plain JavaScript. Node is only needed for the JavaScript test suites. The integration tests for the business apps skip when the app adapter is absent.
-
-[MIT license](../LICENSE)
+[Run the tests](reference.md#running-the-tests) · [Read the architecture guide](reference.md#how-the-runtime-works) · [Manage access](../calder/operations.md#enable-accounts)

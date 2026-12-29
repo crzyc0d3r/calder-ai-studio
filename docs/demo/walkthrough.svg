@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 334" width="1080" height="334" role="img" aria-labelledby="title desc">
+  <title id="title">Watch a 90-second RevenueGuard investigation</title>
+  <desc id="desc">Six Northline Foods work orders. Three proposed corrections total $3,701.25 after a waiver, a credit and a partial invoice.</desc>
+  <defs>
+    <linearGradient id="bg" x2="1" y2=".32">
+      <stop stop-color="#0b352e"/><stop offset="1" stop-color="#13604f"/>
+    </linearGradient>
+    <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r="1" fill="#8ad0b0" opacity=".3"/>
+    </pattern>
+  </defs>
+  <rect width="1080" height="334" fill="url(#bg)" rx="22"/>
+  <rect x="560" y="0" width="520" height="334" fill="url(#grid)" rx="22"/>
+  <g font-family="Segoe UI, Arial, sans-serif">
+    <g transform="translate(48 40)">
+      <path d="M0 0h23v17L11.5 26 0 17Z" fill="#bef594"/>
+      <path d="m6 11 4 4 7-8" fill="none" stroke="#104536" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="35" y="20" fill="#cff9bb" font-size="23" font-weight="600">RevenueGuard</text>
+    </g>
+    <g fill="#fffdf1" font-family="Georgia, DejaVu Serif, serif" font-size="53">
+      <text x="45" y="133">Six orders.</text>
+      <text x="45" y="195">Three missed charges.</text>
+    </g>
+    <g transform="translate(48 236)">
+      <rect width="315" height="56" rx="28" fill="#d0fba8"/>
+      <path d="M25 18L41 28 25 38Z" fill="#113f34"/>
+      <text x="56" y="35" font-size="20" font-weight="bold" fill="#113f34">Watch walkthrough</text>
+      <path d="M251 16v24" stroke="#97c788"/>
+      <text x="265" y="35" fill="#174636" font-size="18">1:30</text>
+    </g>
+    <g transform="translate(672 38)">
+      <rect x="-2" y="6" width="355" height="256" rx="14" transform="rotate(-6 175 128)" fill="#88d5b0"/>
+      <rect width="355" height="258" fill="#fafbf4" rx="14"/>
+      <g fill="#153e35" font-size="20">
+        <text x="25" y="39" font-size="22" font-weight="bold">Northline Foods</text>
+        <text x="330" y="39" font-size="16" text-anchor="end" fill="#47675b">USD</text>
+        <path d="M25 56H330M25 180H330" stroke="#b7cec1"/>
+        <g font-family="Consolas, DejaVu Sans Mono, monospace" font-size="18">
+          <text x="25" y="87">NL-101</text><text x="330" y="87" text-anchor="end">1,450.50</text>
+          <text x="25" y="123">NL-104</text><text x="330" y="123" text-anchor="end">1,300.25</text>
+          <text x="25" y="159">NL-106</text><text x="330" y="159" text-anchor="end">950.50</text>
+        </g>
+        <text x="25" y="224" fill="#446256">Proposed</text>
+        <text x="330" y="226" font-size="32" text-anchor="end" font-weight="bold">$3,701.25</text>
+      </g>
+    </g>
+  </g>
+</svg>

@@ -4,7 +4,7 @@ from pathlib import Path
 from secrets import token_hex
 from threading import Event, Lock
 from documents import extract_text
-from . import bridge, providers, designer, operations, evidence, telemetry
+from . import bridge, providers, designer, operations, evidence, telemetry, lmstudio
 from urllib.parse import urlsplit
 
 ROOT=Path(__file__).resolve().parent.parent
@@ -55,6 +55,7 @@ def serve(handler,lab,read=None):
     if path=="/lab/api/catalog":
         catalog=bridge.catalog(lab)
         user=handler.user
+        catalog["lmstudio"]=lmstudio.public_settings(user)
         catalog.update(evidence=evidence.capabilities(),rollout=designer.connected(lab,user),
                        connector=operations.connector_kind() if operations.allow(user,"connector") else "",
                        connector_revision=operations.connector_revision(),

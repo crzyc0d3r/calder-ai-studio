@@ -343,7 +343,8 @@
     const target=profiles.find(p=>p.id===profile)
     const saved=chosen()
     if(saved&&!CalderTargets.confirmRun(saved,catalog))return
-    if(!saved&&target&&!target.local&&!confirm('Send this question and selected source passages to '+target.provider+'? Usage may incur charges.'))return
+    if(!saved&&target&&CalderModels.needsConfirmation(target)&&
+       !confirm('Send this question and selected source passages to '+target.provider+'? Usage may incur charges.'))return
     submitting=true
     showSection(null)
     disclosure(modelButton,false)

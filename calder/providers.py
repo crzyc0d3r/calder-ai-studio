@@ -9,6 +9,8 @@ import os
 import re
 from urllib.parse import urlsplit
 
+from . import lmstudio
+
 
 _LIMIT = 2_000_000
 _PRICES = ("input_per_million", "output_per_million")
@@ -16,6 +18,20 @@ _PUBLIC = ("id", "label", "provider", "model", "local", *_PRICES)
 _FIELDS = set(_PUBLIC) - {"local"} | {"base_url", "key_env"}
 _FINISH = {"stop", "length", "content_filter", "tool_calls"}
 _THOUGHT = re.compile(r"<(/?)(think|analysis|thinking|reasoning|thought)(?:\s[^>]*)?>", re.I)
+
+
+class CompletionLimit(ValueError):
+    """A safe, fixed message for a response cut off before it was complete."""
+    def __init__(self):
+        super().__init__("The model reached its token limit before finishing. "
+                         "Reduce reasoning effort on the model server or ask a shorter question.")
+
+
+def completion_limit(profile, answer_tokens):
+    """LM Studio counts reasoning and final output against the same generation limit."""
+    if profile == "lmstudio" and lmstudio.reasoning_enabled():
+        return answer_tokens + 2048
+    return answer_tokens
 
 
 def _endpoint(url):
@@ -36,13 +52,16 @@ def _endpoint(url):
 
 def _profiles():
     rows = []
-    for key, name, env, port in (("lmstudio", "LM Studio", "CALDER_MODEL", 1234),
-                                 ("ollama", "Ollama", "CALDER_OLLAMA_MODEL", 11434)):
-        model = os.environ.get(env, "").strip()
-        if model:
-            rows.append(dict(id=key, label=model, provider=name, model=model,
-                             base_url=f"http://127.0.0.1:{port}/v1",
-                             input_per_million=0, output_per_million=0))
+    lm_profile = None
+    chat_model = lmstudio.models().chat
+    if chat_model:
+        lm_profile = dict(id="lmstudio", provider="LM Studio", model=chat_model, label=chat_model,
+                          base_url=lmstudio.endpoint().geturl(), input_per_million=0, output_per_million=0)
+        rows.append(lm_profile)
+    ollama = os.getenv("CALDER_OLLAMA_MODEL", "").strip()
+    if ollama:
+        rows.append(dict(id="ollama", provider="Ollama", model=ollama, label=ollama,
+                         base_url="http://127.0.0.1:11434/v1", input_per_million=0, output_per_million=0))
     profiles = {}
     try:
         extra = json.loads(os.environ.get("CALDER_PROVIDERS_JSON") or "[]")
@@ -57,7 +76,11 @@ def _profiles():
             key = row["id"]
             if key in profiles or not re.fullmatch(r"[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,79}", key):
                 raise ValueError()
-            endpoint, local = _endpoint(row["base_url"])
+            # The built-in connection has a fixed API path and validated IP policy.
+            if row is lm_profile:
+                endpoint, local = urlsplit(row["base_url"]), lmstudio.current().local
+            else:
+                endpoint, local = _endpoint(row["base_url"])
             if row.get("key_env") and not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", row["key_env"]):
                 raise ValueError()
             for price in _PRICES:
@@ -66,19 +89,31 @@ def _profiles():
                                           not math.isfinite(value) or not 0 <= value <= 1e9):
                     raise ValueError()
             profiles[key] = dict(row, endpoint=endpoint, local=local)
+            # Derived only for the built-in connection. Never accept this flag
+            # in custom profile JSON or promote a network model to local.
+            if row is lm_profile and lmstudio.trusted_lan():
+                profiles[key]["trusted_lan"] = True
     except (TypeError, ValueError, KeyError, OverflowError, RecursionError):
         raise ValueError("Invalid model profile. Check CALDER_PROVIDERS_JSON and model names.") from None
     return profiles
 
 
 def catalog():
-    """Expose names and optional USD rates only, never credentials or server addresses."""
-    return [{k: p.get(k) for k in _PUBLIC} for p in _profiles().values()]
+    """Expose model metadata and chat confirmation policy without addresses or keys."""
+    result = []
+    for profile in _profiles().values():
+        item = {k: profile.get(k) for k in _PUBLIC}
+        if profile.get("trusted_lan"):
+            item["trusted_lan"] = True
+        result.append(item)
+    return result
 
 
 def revision():
     """Bind the browser's choices to the actual destinations and rates, never to API keys."""
     rows = [{k: p[k] for k in _FIELDS if k in p} for p in _profiles().values()]
+    if not lmstudio.current().local:
+        rows.append(dict(destination=lmstudio.endpoint().geturl(), embedding=lmstudio.models().embedding))
     return sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()
 
 
@@ -236,6 +271,11 @@ def _completion(response, profile, key, on_event):
                 row["function"]["arguments"] += args
                 if call_id or name or args:
                     send("tool_delta", index=index, id=row["id"], name=name, arguments=args)
+    # A length stop may leave only reasoning, incomplete markup or even a
+    # syntactically valid prefix of a tool call. Never dispatch that prefix.
+    if finish == "length":
+        return dict(profile=profile["id"], model=profile["model"], usage=usage,
+                    cost_usd=_cost(profile, usage)), finish
     text(visible.feed("", final=True))
     for index, row in calls.items():
         fn = row["function"]
@@ -253,13 +293,15 @@ def _completion(response, profile, key, on_event):
 
 
 def chat(profile, messages, *, tools=None, response_format=None, on_event=None,
-         trace=None, max_tokens=640, tool_choice=None, temperature=0):
+         trace=None, max_tokens=None, tool_choice=None, temperature=0):
     """Apply the request policy on every model path, including nested specialist calls."""
     from . import operations, telemetry
     from .supervisor import current_budget
     selected = _profiles().get(profile) if isinstance(profile, str) else None
     if not selected:
         raise ValueError("Select an available model profile.")
+    if max_tokens is None:
+        max_tokens = completion_limit(profile, 640)
     budget = current_budget.get()
     options = {k:v for k,v in dict(tools=tools, response_format=response_format,
                                    temperature=temperature, tool_choice=tool_choice).items() if v is not None}
@@ -290,9 +332,6 @@ def _send(profile, messages, tools, response_format, on_event, trace, max_tokens
         raise ValueError("The server is missing the selected provider's API key.")
     body = dict(model=selected["model"], messages=messages, temperature=temperature, max_tokens=max_tokens,
                 stream=True, stream_options={"include_usage": True})
-    if (selected["provider"].lower().replace(" ", "") == "lmstudio" and
-            selected["model"].lower().startswith("gemma-4")):
-        body["reasoning_effort"] = "none"
     for name, value in (("tools", tools), ("response_format", response_format), ("tool_choice", tool_choice)):
         if value is not None:
             body[name] = value
@@ -318,7 +357,11 @@ def _send(profile, messages, tools, response_format, on_event, trace, max_tokens
             out.update(deepcopy(result))
             if finish:
                 out["finish_reason"] = finish
+        if finish == "length":
+            raise CompletionLimit()
         return result
+    except CompletionLimit:
+        raise
     except (HTTPException, OSError, TypeError, ValueError, LookupError, AttributeError, OverflowError, RecursionError):
         raise ValueError("Model request failed. Check the selected server, model and response format.") from None
     finally:

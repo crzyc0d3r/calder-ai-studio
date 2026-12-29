@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 from zlib import crc32
 
-from calder.retrieval import HNSW, HybridIndex
+from calder.retrieval import HNSW, HybridIndex, concepts
 
 
 def corpus():
@@ -178,6 +178,61 @@ class RetrievalTests(unittest.TestCase):
         self.assertEqual(unrelated.search("SCP"), [])
         conflict = dict(id="conflict", title="Competition", text="Seasonal Canoe Prize (SCP) finalists.")
         self.assertEqual(HybridIndex(sources + [conflict]).stats()["abbreviations"], 0)
+
+    def test_query_phrases_use_corpus_vocabulary_without_changing_literal_search(self):
+        index = HybridIndex([
+            dict(id="cap", title="Travel", text="A reimbursement cannot exceed the authorized allowance."),
+            dict(id="old", title="Archive", text="A revised schedule voids the original permit."),
+            dict(id="team", title="Team", text="Review reimbursement requests against the weekly schedule."),
+        ])
+        cases = (
+            ("What is the upper bound for reimbursement?", "cap", "upper bound", "exceed"),
+            ("Which item loses validity following an updated schedule?", "old", "loses validity", "voids"),
+            ("What is invalidated by an updated schedule?", "old", "updated", "revised"),
+        )
+        for db in (index, HybridIndex.loads(index.dumps())):
+            self.assertEqual(db.search("upper bound", mode="lexical"), [])
+            for question, target, request, source in cases:
+                for mode in ("dense", "hybrid"):
+                    with self.subTest(question=question, mode=mode):
+                        hit = db.search(question, mode, limit=1)[0]
+                        self.assertEqual(hit["id"], target)
+                        self.assertEqual(hit["semantic_terms"][request], source)
+                        self.assertEqual(db.search("Upper bound for volcanic ash speed?", mode), [])
+                        self.assertEqual(db.search("Upper limit for snowfall?", mode), [])
+
+    def test_quoted_definitions_include_inflections_but_keep_actual_qualifiers(self):
+        index = HybridIndex([
+            dict(id="a", title="Operations", text="A transfer must be authorized."),
+            dict(id="b", title="Night shift", text="Transfers are recorded at midnight."),
+            dict(id="c", title="Delivery", text="The courier leaves at noon."),
+        ])
+        self.assertEqual([h["id"] for h in index.search("transfer", "lexical")], ["a"])
+        for mode in ("lexical", "dense", "hybrid"):
+            for question in ('What does "transfer" mean?', 'Explain the different meanings of “transfer”.'):
+                with self.subTest(question=question, mode=mode):
+                    self.assertEqual({h["id"] for h in index.search(question, mode, 2)}, {"a", "b"})
+        for mode in ("dense", "hybrid"):
+            self.assertEqual(index.search('What does "transfer" mean for satellite routing?', mode), [])
+            self.assertEqual(index.search('What acoustic lining does “transfer” require?', mode), [])
+            self.assertEqual(index.search('What does “gravitational lensing” mean?', mode), [])
+
+    def test_shared_concepts_and_project_terms_are_independent(self):
+        self.assertEqual(concepts("Please explain the upper limit"), concepts("Explain the maximum"))
+        self.assertEqual(concepts("Updated contracts"), concepts("Revised agreements"))
+        self.assertEqual(concepts("Where did the shipment go?"), concepts("Freight went"))
+        self.assertNotEqual(concepts("upper bound"), concepts("lower bound"))
+        index = HybridIndex([
+            dict(id="a", title="Expense", text="The maximum allowance is fixed."),
+            dict(id="b", title="Equipment", text="Inspect the barrier before operating."),
+        ], aliases={"barrier": ["upper bound"]})
+        self.assertEqual(index.search("upper bound")[0]["id"], "b")
+        self.assertEqual(concepts("upper bound"), {"maximum"})
+        literal = HybridIndex([
+            dict(id="a", title="Travel", text="Costs cannot exceed the allowance."),
+            dict(id="b", title="Weight", text="The upper limit is five kilograms."),
+        ])
+        self.assertEqual(literal.search("upper limit", mode="dense")[0]["id"], "b")
 
     def test_user_aliases_transfer_to_snapshots_without_mutating_other_indexes(self):
         docs = [

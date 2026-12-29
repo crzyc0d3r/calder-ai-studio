@@ -1,10 +1,9 @@
 """Local, version-aware working memory. Notes influence routing, never answer labels."""
 from collections import defaultdict
-from . import learning
+from . import learning, lmstudio
 from datetime import datetime, timezone
 from math import exp
 import json
-import os
 import re
 
 from .evaluation import tokens, polarity, numbers
@@ -47,7 +46,7 @@ def conflict(a,b):
 
 def _vectors(db,owner,project,notes,query):
     from .evidence import embed
-    model=os.getenv("CALDER_EMBED_MODEL")
+    model=lmstudio.models().embedding
     if not model:
         raise ValueError("Configure CALDER_EMBED_MODEL to use semantic memory.")
     scope = (owner, project, model, [note["id"] for note in notes])

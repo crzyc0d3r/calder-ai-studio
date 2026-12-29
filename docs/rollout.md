@@ -1,91 +1,129 @@
 # Meridian Hotels · Connected rollout
 
-Open [the Hotel 11 simulation](http://127.0.0.1:48850/lab/?view=rollout) in the full five-app suite. This scenario uses all five product engines with one set of synthetic records. Changes here never alter the individual app sandboxes. No carrier, customer, bank or accounting service receives a request.
+[Home](../README.md) · [Quick start](../README.md#quick-start) · [All guides](../README.md#guides)
+
+**In Studio** · More → Rollout
+
+**What has to happen before Calder can bill a hotel?** Follow one contract from the bid to a customer payment, then check the supplier’s invoice. The five apps share records in this simulation. Your separate practice cases in the individual apps stay unchanged.
 
 ## Follow a contract through collection
 
-Select any workflow in the diagram to inspect its evidence. The main action advances that workflow. The supplier lane opens after the award and can run in parallel with installation and billing. The following route takes 16 decisions using the sample values.
+Start in the full suite with the sample values. Select a product in the diagram to see its records and available actions. Use the main action for each step. The supplier invoice becomes available after the award, so you can work on it in parallel or leave it until the end.
 
-| Product | Decisions | Evidence and effect |
-| --- | --- | --- |
-| BidForge | Attach the signed Northline agreement. Approve clause 4.2 and record the simulated award. | The coverage and commercial rules must pass. Contract M-24 covers 12 sites and authorizes a $1,200 installation fee per accepted site. |
-| SupplyPilot | Reserve the Peninsula loop, dispatch SJ-247 and confirm delivery at Hotels 11 and 12 in route order. | Two machines leave San Jose stock for $185 freight. Hotel 11 receives asset CC-11-4715. The internal transfer leaves the supplier hold unchanged. |
-| FieldSense | Book the installation, sign the measured result, record training and verify customer acceptance. | A matching kit, qualified technician, passing test and training record precede customer acceptance. Only the customer signature releases WO-811 for billing. |
-| RevenueGuard | Prepare the correction, approve the posting and record the customer receipt. | One $1,200 correction becomes collectible. Partial payments leave a balance, and the ledger rejects overpayment. |
-| InvoiceIQ | Record supplier deliveries GR-202 and GR-203 and approve the matched invoice. | PO 507 starts with 10 of 12 units received. Each genuine supplier receipt releases $3,500. JE-507 debits equipment and credits accounts payable for $42,000 each. |
+### Win the contract and deliver the machines
 
-Hotel 11 is the installation and billing case. Hotel 12 shares the transport route and delivery evidence. This simulation does not bill the other properties. Visit days start after delivery. The appointment calendar and freight times are simulated.
+1. Select **BidForge → Attach signed agreement**. Northline covers the two hotels outside Calder’s service area.
+2. Choose **Approve bid and record award**. This approves clause 4.2. Contract M-24 covers twelve sites at \$1,200 per accepted installation.
+3. Select **SupplyPilot** and reserve the **Peninsula loop** for \$185.
+4. Choose **Dispatch transfer SJ-247**. Two machines leave San Jose.
+5. Confirm Hotel 11 delivery in San Francisco. Check for machine `CC-11-4715`.
+6. Confirm Hotel 12 delivery in Oakland at 11:20 Pacific.
+
+**Check your progress.** Delivery unlocks installation at Hotel 11. **Eligible to bill** should still be \$0. **Supplier hold** remains \$7,000 because both machines came from Calder’s own depot. Only a delivery from the supplier clears that hold.
+
+### Install, bill and collect for Hotel 11
+
+7. Select **FieldSense → Install and book test**. This reserves the matching kit and a qualified technician.
+8. Leave the test at **49** and **51** mL and choose **Sign measured result**.
+9. Choose **Record training attendance** to document the 60-minute workshop.
+10. Choose **Verify signed acceptance**. The customer signature makes work order `WO-811` eligible for \$1,200.
+11. Select **RevenueGuard → Prepare correction**. Verify the charge against the accepted installation.
+12. Choose **Approve and post** for \$1,200. This creates the amount due.
+13. Keep the full amount and choose **Record customer receipt**. Check that **Collected** now shows \$1,200. A partial payment leaves a balance and needs an extra step. Overpayments are rejected.
+
+Hotel 12 shares the delivery route. This scenario only installs and bills Hotel 11. Visit days begin after delivery. All times and signatures are simulated.
+
+### Check the supplier invoice
+
+14. Select **InvoiceIQ**. Purchase order 507 covers twelve units, with ten received. Choose **Receive supplier unit** for GR-202. The hold falls to \$3,500.
+15. Confirm GR-203 for the final unit. The hold drops to \$0.
+16. Choose **Approve and post** for \$42,000. Journal entry JE-507 records a \$42,000 equipment debit and an equal credit to accounts payable.
+
+**Check your result.** Look for **Simulation complete**, five completed workflows, \$185 in freight, no supplier hold and \$1,200 collected. The entries are local. The demo never contacts a carrier, customer, bank or accounting service.
+
+![The shared contract leads to a \$1,200 hotel charge and a separate \$42,000 supplier invoice](architecture.svg)
 
 ## Ask the action agent
 
-The **Action agent** examines the live records, identifies the next eligible step and rehearses that tool against an isolated copy. It uses deterministic policies and the product engines. Running it requires no model or network access. The separate **Investigate rollout** workflow answers questions from a snapshot.
+Use **Action agent** to preview a change before you authorize it. It follows fixed rules and rehearses the next eligible action on a copy of the records. It needs no model or internet connection. For a read-only question, use [Investigate rollout](#access-and-evidence).
 
-1. Choose **Prepare proposal**. For measured flows, supplier receipts or payment amounts, enter the observed values in the manual form first. The agent reads those inputs. It cannot verify a physical measurement or signature.
-2. Review the expected change. Open a source ID to read the exact record used. **Tool request** shows the tool, target records, typed arguments, required role and source IDs. The request and evidence belong to one frozen case revision.
-3. Check the confirmation box and choose **Approve and run**. The server repeats the eligibility check and rehearsal. If the terms, inputs or evidence have changed, it refuses the operation. One approval runs one command. The next step requires a new decision.
-4. Alternatively, open **Reject proposal** and record a reason. This keeps the business records unchanged. **Proposal history** shows reviewed inputs, supporting sources and feedback. A manual action supersedes the pending proposal and prevents a stale approval.
+1. If the action needs a measurement, supplier receipt or payment amount, enter it in the manual form first. Choose **Prepare proposal**. The agent reads your values but cannot verify a real measurement or signature.
+2. Review the expected effect. Select a source ID to read the record. **Tool request** shows the operation, target records, arguments, role and source IDs for that specific revision.
+3. To proceed, check the confirmation box and choose **Approve and run**. Calder checks eligibility and rehearses again. Changed inputs, records or terms block the old proposal. One approval allows one action.
+4. To decline, choose **Reject proposal** and record a reason. The records stay unchanged. **Proposal history** keeps the inputs, evidence and feedback. A manual action cancels the pending proposal.
 
-In account mode an operator requests the proposal. A different reviewer must approve or reject it. Administrators may take either role but cannot review their own proposals. A reviewer releasing a proposed operational command authorizes the original operator's exact request. Approval checks on the preceding work still apply. For example, the operator who prepared a correction may never authorize its posting. Local demo mode allows one person to play both parts.
+Try reporting a road incident. The agent compares waiting and late charges with a detour. It requests review for freight above \$300. A signed failed test moves a senior follow-up ahead of regular work.
 
-Try a road incident. The agent compares the cost of waiting, including late charges, with the cost of a detour. At a blocked approval gate it proposes the required review. It cannot bypass the $300 authority limit. A signed failed test puts a senior visit ahead of ordinary work.
+## Investigate a failure
+
+| Try this | What to check |
+| --- | --- |
+| Choose **Simulate US-101 closure** before booking. | The \$330 express quote needs approval. Request it, approve it, reserve the route and confirm Oakland first. Another change to traffic invalidates approval. |
+| Report a road incident after dispatch. | Compare waiting with a detour. Confirmations pause until you choose. A detour over the limit needs approval. Completed stops keep their recorded time and charges. |
+| Sign readings of 18 and 51 mL. | Billing stays blocked. Restock if needed, book the senior visit and try 49 and 51 mL. Each head must deliver 40–60 mL in ten seconds, within 8 mL of the other. A failed visit consumes the kit and slot. |
+| Request another test or send back a proposal. | The next visit or draft needs fresh review. Earlier signed results remain in the timeline. |
+| Enter SJ-247 as proof of a supplier delivery. | InvoiceIQ keeps the hold. The transfer is internal. |
+
+## Access and evidence
+
+**Investigate rollout** opens the connected records in **Builder → Workflows → Evidence graph**. Ask “Can Hotel 11 be billed for installation yet?” before the visit, after the signed test, after customer acceptance and after posting. Compare the revision number and evidence each time. This snapshot leaves out actor names. Use the diagram to change business records.
+
+**Timeline** shows the time, actor, required role, inputs, request ID and effects of each decision. **Export timeline** downloads events, ledger summaries and proposal decisions as JSON, including actor names. Starting a new simulation archives a completed one. Selecting an older timeline changes what you see. Actions always affect the current simulation.
+
+In local demo mode one person can complete the walkthrough. With accounts enabled, people in the same organization with access to all five products share the case. Refresh after someone else records a decision.
+
+- **Operators** prepare evidence, run operational steps and request proposals.
+- **Reviewers** approve or return work. Approving a proposal authorizes exactly what the operator requested.
+- **Administrators** can take either role. Nobody can review their own proposal or approve work they prepared, including a correction awaiting posting.
+- **Viewers** can inspect the case.
 
 ## Reconcile the four sandboxes
 
-Choose **Sandboxes**. Each adapter projects a different set of approved business events. Expand a row to see the event revision, delivery attempts, status and ledger fields. Monetary fields ending in `_cents` are integer cents.
+Choose **Sandboxes** to see how each simulated business system records the same events. Expand a row to see its revision, delivery attempts, status and fields. Monetary fields ending in `_cents` use whole cents.
 
-| Sandbox | Inspect |
+| System | What to check |
 | --- | --- |
-| ERP | PO 507, supplier receipts, vendor invoice 884 and its remaining hold. |
-| CRM | Meridian's Hotel 11 service case, customer acceptance, billable work and receivable balance. |
-| Inventory | Available, reserved, in-transit and delivered machines on SJ-247. These positions must total two. Supplier deliveries have their own count. |
-| Accounting | A balanced debit and credit for the correction, each collection and the matched supplier invoice. |
+| ERP, the purchasing system | Purchase order 507, supplier receipts, invoice 884 and remaining hold |
+| CRM, the customer system | Hotel 11 service case, acceptance, billable work and remaining customer balance |
+| Inventory | The available, reserved, in-transit and delivered counts for SJ-247 total two. Supplier deliveries are counted separately. |
+| Accounting | Each correction, payment and supplier posting has equal debits and credits. |
 
-The standard route creates 24 ledger entries. Total debits and total credits are each $44,400. These totals combine the $42,000 vendor posting, the $1,200 customer charge and the $1,200 receipt. They do not measure sales.
+The standard route creates 24 ledger entries. Debits and credits each total **\$44,400**. This combines the \$42,000 supplier posting, \$1,200 customer charge and \$1,200 receipt. Only the charge represents customer revenue.
 
-To simulate an integration failure, select CRM and choose **Pause CRM** before attaching the agreement. Submit the attachment, then inspect the failed delivery. Other adapters continue independently. **Resume and retry** drains the queue. **Reconcile all** checks the ledgers against committed events and retries missing or inconsistent records. Each delivery is keyed by workspace, simulation, adapter and event revision. A retry cannot duplicate a journal row. Resolve outstanding deliveries before starting a new simulation.
+### Practice recovering a missed event
+
+In a new simulation, open **Sandboxes → CRM → Pause CRM** before attaching the signed agreement. Attach the agreement, then inspect the failed delivery. The other systems continue.
+
+Choose **Resume and retry** to process the queue. **Reconcile all** compares each ledger with saved events and retries missing or inconsistent records. The workspace, simulation, receiving system and event revision identify each delivery so retries cannot create duplicate entries. Resolve pending deliveries before starting a new simulation.
 
 ### Optional separate loopback ledger
 
-By default the adapter ledgers and delivery queue use PostgreSQL in the Studio workspace. To test an independent process, run the following command from the suite root in another PowerShell window.
+Developers can run the ledgers in another local process to test recovery. By default PostgreSQL stores the ledgers and queue in the Studio workspace. In another PowerShell window at the repository root, start the separate ledger.
 
 ```powershell
 python -B rollout_sandboxes.py --port 48852
 ```
 
-Start a separate Studio instance with the same loopback port in its environment.
+In a second terminal at the same location, tell a separate Studio instance which ledger port to use.
 
 ```powershell
 $env:CALDER_SANDBOX_PORT = '48852'
 python -B run.py --port 48853
 ```
 
-Open [the second Studio](http://127.0.0.1:48853/lab/?view=rollout). Business actions queue entries and commit locally. Select **Reconcile all** to send committed projections to the service. It stores them in the `sandbox_books` schema and returns the written records. Studio reports the last confirmed copies. Stopping the service and reconciling produces a failed delivery. Restart the service and reconcile again. The same event keys allow safe retries after a lost confirmation.
+Open the second Studio at `http://127.0.0.1:48853/lab/?view=rollout`. Business actions save locally and queue entries. Choose **Reconcile all** to send them to the ledger. It stores them in the `sandbox_books` schema and returns the saved records. Studio shows the last confirmed copies. Stop the service, reconcile to observe a failure, then restart it and reconcile again. The same event IDs protect retries after a lost confirmation.
 
-The service binds only to `127.0.0.1`, uses a fixed synthetic ledger protocol and has no production authentication or vendor connection. The client accepts only a local port. User names, operator notes and model prompts stay in Studio. Use only the supplied synthetic records. To return to embedded mode, launch Studio from a fresh PowerShell window without that variable.
-
-## Investigate a failure
-
-- **Freight.** Simulate a US-101 closure before reserving. The new $330 express quote exceeds the $300 authority limit. Request approval, have it approved and reserve the route. Confirm Oakland first on that route. Changing traffic again invalidates the approval.
-- **Replanning.** Report an incident after dispatch. Compare the detour with waiting. A diversion above the limit requires its own approval. Delivery stays blocked until a recovery is selected. A completed stop keeps its original arrival and fee.
-- **Failed visit.** Enter 18 and 51 mL. No installation fee becomes eligible. Book the senior follow-up, then enter 49 and 51 mL. Both heads must deliver 40–60 mL in ten seconds with a difference of at most 8 mL. A failed visit consumes the kit and slot. Restock when required.
-- **Return for review.** Send back a handover or draft. A new visit or draft must clear its gate again. The earlier signed result remains visible in the timeline.
-- **Duplicate evidence.** Try entering SJ-247 as a supplier receipt. InvoiceIQ keeps the hold because an internal transfer cannot satisfy a vendor purchase order.
-
-## Access and evidence
-
-In the local demo one operator can complete both sides of a review. In account mode, users with access to all five products in the same organization share the connected case. Operators prepare evidence and run operational steps. Reviewers approve or return work. Administrators can take either role. An authenticated preparer cannot approve their own work. Viewers can inspect the case. Refresh after a colleague records a decision.
-
-Select **Timeline** and expand a decision to inspect its time, actor, required role, inputs, request ID and changes to key amounts or statuses. **Export timeline** downloads its events, ledger summary and proposal decisions as JSON, including actor names. A completed simulation can be archived by starting another one. The archive selector changes the visible timeline. Action controls always apply to the current case.
-
-Choose **Investigate rollout** to open the connected case in **Builder → Workflows → Evidence graph**. Try asking “Can Hotel 11 be billed for installation yet?” before the visit, after the signed visit, after customer acceptance and after posting. Compare the case revision and supporting records. The evidence snapshot excludes actor names. Explicit business actions still run through the diagram.
+Use only the supplied synthetic records. The service listens on `127.0.0.1`, accepts the demo ledger format and has no production authentication or vendor connection. The client accepts only a local port. Names, notes and model prompts remain in Studio. To return to the default mode, start Studio in a fresh PowerShell window without the variable.
 
 ## Execution guarantees
 
-[The coordinator](../rollout.py) checks the trusted role, current step, allowed fields and revision before invoking a product. A single PostgreSQL transaction stores the case, decision and delivery queue. [The action agent](../rollout_agent.py) rehearses proposals and [the adapters](../rollout_sandboxes.py) maintain the four sandbox ledgers. The workspace owns the sequence of revisions and request IDs. Retrying an identical command with its original ID returns the current state and identifies the original decision. Reusing an ID for different content fails. A stale revision requires refresh. A new simulation keeps prior decisions and continues the workspace revision sequence.
+[The coordinator](../rollout.py) checks the role, current step, fields and revision before calling a product. PostgreSQL saves the case, decision and delivery queue together. [The action agent](../rollout_agent.py) rehearses proposals. [The adapters](../rollout_sandboxes.py) update the four ledgers.
 
-These records support local inspection. Database administrators can change the underlying PostgreSQL records. Customer signatures, delivery proofs and supplier receipts are simulated records without external verification.
+Retrying the same command with its original request ID returns the current state and identifies the first decision. A different command with that ID fails. Refresh a stale revision before trying again. New simulations retain the decision history and continue numbering workspace revisions.
 
-Run the [connected workflow tests](../test_rollout.py) from the full suite directory.
+Database administrators can change stored records. Customer signatures, delivery proofs and receipts are fictional and have no external verification.
+
+Run the [connected workflow tests](../test_rollout.py) from the repository root.
 
 ```powershell
 python -B -m unittest test_rollout

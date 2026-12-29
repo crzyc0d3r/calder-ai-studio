@@ -111,6 +111,31 @@ class ModelTests(unittest.TestCase):
                 self.assertEqual(calls(state)[-1]["status"],"error")
                 search.assert_not_called()
 
+    def test_coordinator_does_not_dispatch_grouped_tool_requests(self):
+        tools=[choose(),choose("recall",call_id="invoke_2")]
+        self.reply.read.return_value=json.dumps(dict(choices=[dict(message=dict(tool_calls=tools))])).encode()
+        with patch.object(self.team,"search") as search:
+            initial=self.team.start(QUESTION,dict(model=True,order=["search","recall"]))
+            state=self.team.advance(initial,capture_errors=True)
+            self.assertEqual(state["status"],"failed")
+            self.assertEqual(calls(state)[-1]["status"],"error")
+            search.assert_not_called()
+
+    @patch("calder.lmstudio.reasoning_enabled",return_value=True)
+    def test_unfinished_coordinator_never_executes_a_tool(self, _):
+        self.reply.read.return_value=json.dumps(dict(choices=[dict(finish_reason="length",
+            message=dict(reasoning_content="private",tool_calls=[choose()]))],
+            usage=dict(completion_tokens=2240))).encode()
+        with patch.object(self.team,"search") as search:
+            initial=self.team.start(QUESTION,dict(model=True,order=["search"],models=dict(coordinator="lmstudio")))
+            state=self.team.advance(initial,capture_errors=True)
+            self.assertEqual(state["status"],"failed")
+            self.assertIn("token limit",state["error"])
+            self.assertNotIn("private",json.dumps(state))
+            self.assertEqual(calls(state)[-1]["inputs"]["request"]["max_tokens"],2240)
+            self.assertEqual(calls(state)[-1]["outputs"]["usage"]["completion_tokens"],2240)
+            search.assert_not_called()
+
     def test_explicit_abstention_skips_reviewer_and_verbatim_repair(self):
         self.reply.read.side_effect=[response(dict(claims=None))]
         state=self.team.run(QUESTION,dict(model=True,models=dict(coordinator="",reviewer="lmstudio")))

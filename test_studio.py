@@ -287,7 +287,8 @@ class StudioTests(unittest.TestCase):
         saved = self.call("studio")["runs"][0]
         journal = self.call("runs/"+saved["id"])
         self.assertIn("[42]",journal["answer"])
-        self.assertEqual(journal["citations"],[1])
+        self.assertEqual(journal["citations"],[1, 2, 3])
+        self.assertEqual(journal["evidence"]["cited"], journal["evidence"]["offered"])
 
     def test_score_threshold_and_source_limit(self):
         body = {"question": "zinnia491", "config": dict(note="zinnia491\nzinnia491", limit=1)}

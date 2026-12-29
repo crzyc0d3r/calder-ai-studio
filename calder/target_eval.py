@@ -128,7 +128,7 @@ def _execute(db, owner, project, frozen, root, items, case, config, mode, revisi
             status, _ = teams.step(db, owner, project, state, log, charges)
         except ValueError as exc:
             status = "failed"
-            error = str(exc) if isinstance(exc, supervisor.Stop) else "The saved agent step failed."
+            error = str(exc) if isinstance(exc, (supervisor.Stop, providers.CompletionLimit)) else "The saved agent step failed."
         elapsed = round((perf_counter_ns() - before) / 1e6, 4)
         state["history"].append(log)
         tools = [tool["name"] for tool in log["tools"]]
