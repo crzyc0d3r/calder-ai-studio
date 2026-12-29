@@ -5,6 +5,11 @@
 <link rel="icon" href="data:,"><link rel="stylesheet" href="ledger.css">
 <link rel="stylesheet" href="accounts.css"><script src="accounts.js" defer></script>
 <link rel="stylesheet" href="actions.css">
+<style>
+#areas .investigations{color:var(--green);font-weight:600;font-size:14px;text-underline-offset:4px}
+@media(max-width:620px){#areas{flex-wrap:wrap}#areas .investigations{font-size:13px;padding:10px 0}}
+@media(max-width:375px){#areas .investigations{flex-basis:100%;text-align:center}}
+</style>
 <script src="ledger.js" defer></script><script src="agent.js" defer></script>
 </head>
 <body>
@@ -26,6 +31,7 @@
   <button data-area="adjustments" aria-pressed="false">Adjustments</button>
   <button data-area="receipts" aria-pressed="false">Receipts</button>
   <button data-area="activity" aria-pressed="false">Activity</button>
+  <a class="investigations" href="investigate.html">Investigations</a>
   <span id="balance"></span>
  </nav>
  <div class="head"><div><p>Meridian Hotels <span> / </span> Agreement MH-24</p><h1>Installation audit</h1></div>

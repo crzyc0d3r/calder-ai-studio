@@ -1,0 +1,226 @@
+{
+  "04-Bellview-Inns": [
+    {
+      "document": 1,
+      "quote": "Under AG-BV-104, Bellview Inns pays USD 1,325.00 per accepted room retrofit.",
+      "kind": "contract",
+      "order": "",
+      "customer": "Bellview Inns",
+      "amount_usd": "1325.00",
+      "accepted": null,
+      "reference": "AG-BV-104"
+    },
+    {
+      "document": 2,
+      "quote": "Signed waiver W-BV-221 removes the full fee for work order BV-221 at Bellview Inns.",
+      "kind": "waiver",
+      "order": "BV-221",
+      "customer": "Bellview Inns",
+      "amount_usd": "",
+      "accepted": true,
+      "reference": "W-BV-221"
+    }
+  ],
+  "05-Millpond-Packaging": [
+    {
+      "document": 1,
+      "quote": "Under AG-MP-105, Millpond Packaging pays USD 2,850.25 per accepted line commissioning.",
+      "kind": "contract",
+      "order": "",
+      "customer": "Millpond Packaging",
+      "amount_usd": "2850.25",
+      "accepted": null,
+      "reference": "AG-MP-105"
+    },
+    {
+      "document": 2,
+      "quote": "Invoice INV-725 charges USD 712.69 for order MP-254.",
+      "kind": "invoice",
+      "order": "MP-254",
+      "customer": "",
+      "amount_usd": "712.69",
+      "accepted": null,
+      "reference": "INV-725"
+    },
+    {
+      "document": 3,
+      "quote": "Signed waiver W-MP-255 removes the full fee for work order MP-255 at Millpond Packaging.",
+      "kind": "waiver",
+      "order": "MP-255",
+      "customer": "Millpond Packaging",
+      "amount_usd": "",
+      "accepted": true,
+      "reference": "W-MP-255"
+    }
+  ],
+  "06-Lakecross-Transit": [
+    {
+      "document": 1,
+      "quote": "Under AG-LC-106, Lakecross Transit pays USD 602.40 per accepted depot inspection.",
+      "kind": "contract",
+      "order": "",
+      "customer": "Lakecross Transit",
+      "amount_usd": "602.40",
+      "accepted": null,
+      "reference": "AG-LC-106"
+    },
+    {
+      "document": 2,
+      "quote": "Signed amendment W-76 waives the service fee for LC-284 only.",
+      "kind": "waiver",
+      "order": "LC-284",
+      "customer": "",
+      "amount_usd": "",
+      "accepted": true,
+      "reference": "W-76"
+    },
+    {
+      "document": 3,
+      "quote": "Receipt R-506 confirms USD 75.43 paid for order LC-288.",
+      "kind": "receipt",
+      "order": "LC-288",
+      "customer": "",
+      "amount_usd": "75.43",
+      "accepted": null,
+      "reference": "R-506"
+    }
+  ],
+  "07-Summit-Yard-Supply": [
+    {
+      "document": 1,
+      "quote": "Under AG-SY-107, Summit Yard Supply pays USD 1,715.00 per accepted rack installation.",
+      "kind": "contract",
+      "order": "",
+      "customer": "Summit Yard Supply",
+      "amount_usd": "1715.00",
+      "accepted": null,
+      "reference": "AG-SY-107"
+    },
+    {
+      "document": 2,
+      "quote": "Signed waiver W-77 cancels the fee for order SY-316.",
+      "kind": "waiver",
+      "order": "SY-316",
+      "customer": "",
+      "amount_usd": "",
+      "accepted": true,
+      "reference": "W-77"
+    },
+    {
+      "document": 3,
+      "quote": "Receipt R-507 confirms USD 214.51 paid for order SY-319.",
+      "kind": "receipt",
+      "order": "SY-319",
+      "customer": "",
+      "amount_usd": "214.51",
+      "accepted": null,
+      "reference": "R-507"
+    }
+  ],
+  "08-Driftbay-Coffee": [
+    {
+      "document": 1,
+      "quote": "Under AG-DB-108, Driftbay Coffee pays USD 965.20 per accepted machine installation.",
+      "kind": "contract",
+      "order": "",
+      "customer": "Driftbay Coffee",
+      "amount_usd": "965.20",
+      "accepted": null,
+      "reference": "AG-DB-108"
+    },
+    {
+      "document": 2,
+      "quote": "Invoice IV-DB-345 bills Driftbay Coffee USD 241.43 for work order DB-345.",
+      "kind": "invoice",
+      "order": "DB-345",
+      "customer": "Driftbay Coffee",
+      "amount_usd": "241.43",
+      "accepted": null,
+      "reference": "IV-DB-345"
+    },
+    {
+      "document": 3,
+      "quote": "Signed waiver W-DB-343 removes the full fee for work order DB-343 at Driftbay Coffee.",
+      "kind": "waiver",
+      "order": "DB-343",
+      "customer": "Driftbay Coffee",
+      "amount_usd": "",
+      "accepted": true,
+      "reference": "W-DB-343"
+    }
+  ],
+  "09-Irisfield-Markets": [
+    {
+      "document": 1,
+      "quote": "Under AG-IF-109, Irisfield Markets pays USD 719.35 per accepted display setup.",
+      "kind": "contract",
+      "order": "",
+      "customer": "Irisfield Markets",
+      "amount_usd": "719.35",
+      "accepted": null,
+      "reference": "AG-IF-109"
+    },
+    {
+      "document": 2,
+      "quote": "Signed waiver W-IF-376 removes the full fee for work order IF-376 at Irisfield Markets.",
+      "kind": "waiver",
+      "order": "IF-376",
+      "customer": "Irisfield Markets",
+      "amount_usd": "",
+      "accepted": true,
+      "reference": "W-IF-376"
+    },
+    {
+      "document": 3,
+      "quote": "Receipt PY-IF-373 records a payment of USD 90.05 from Irisfield Markets for order IF-373.",
+      "kind": "receipt",
+      "order": "IF-373",
+      "customer": "Irisfield Markets",
+      "amount_usd": "90.05",
+      "accepted": null,
+      "reference": "PY-IF-373"
+    }
+  ],
+  "10-Orchardstone-Print": [
+    {
+      "document": 1,
+      "quote": "Under AG-OS-110, Orchardstone Print pays USD 1,475.60 per accepted press inspection.",
+      "kind": "contract",
+      "order": "",
+      "customer": "Orchardstone Print",
+      "amount_usd": "1475.60",
+      "accepted": null,
+      "reference": "AG-OS-110"
+    },
+    {
+      "document": 2,
+      "quote": "Invoice IN-930 bills Orchardstone Print USD 369.03 for work order OS-406.",
+      "kind": "invoice",
+      "order": "OS-406",
+      "customer": "Orchardstone Print",
+      "amount_usd": "369.03",
+      "accepted": null,
+      "reference": "IN-930"
+    },
+    {
+      "document": 3,
+      "quote": "Signed waiver W-80 cancels the fee for order OS-404.",
+      "kind": "waiver",
+      "order": "OS-404",
+      "customer": "",
+      "amount_usd": "",
+      "accepted": true,
+      "reference": "W-80"
+    },
+    {
+      "document": 4,
+      "quote": "Receipt R-510 confirms USD 184.58 paid for order OS-406.",
+      "kind": "receipt",
+      "order": "OS-406",
+      "customer": "",
+      "amount_usd": "184.58",
+      "accepted": null,
+      "reference": "R-510"
+    }
+  ]
+}

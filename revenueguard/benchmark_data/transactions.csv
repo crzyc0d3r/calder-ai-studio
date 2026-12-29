@@ -1,0 +1,27 @@
+kind,order,customer,amount,accepted,reference
+invoice,r_202,Pine Valley Rail,300.10,,PV-110
+credit,R-202,Pine Valley Rail,12.11,yes,C-16
+receipt,R-202,Pine Valley Rail,250,,P-3
+invoice,R-203,Pine Valley Rail,863.42,,PV-111
+receipt,R-203,Pine Valley Rail,800,,P-4
+waiver,R-204,Pine Valley Rail,,yes,PV-1a
+credit,R-207,Pine Valley Rail,73.11,,C-20
+invoice,R-208,Pine Valley Rail,600,,PV-119
+invoice,R-209,Pine Valley Rail,600,,pv119
+credit,R-210,Pine Valley Rail,863.42,yes,C-21
+invoice,S-501,Aurora Transit,1299.94,,AT-311
+invoice,S-502,Aurora Transit,309.35,,AT-312
+invoice,S-502,Aurora Transit,550.20,,AT-313
+credit,S-502,Aurora Transit,25.40,yes,C-22
+invoice,S-503,Aurora Transit,33.10,,AT-314
+waiver,S-503,Aurora Transit,,yes,AT-1a
+invoice,S-505,Aurora Transit,20,,AT-315
+receipt,S-505,Aurora Transit,40,,P-5
+invoice,S-506,Aurora Transit,1300,,AT-316
+waiver,S-507,Aurora Transit,,no,AT-2a
+waiver,S-508,Aurora Transit,105.50,yes,AT-3a
+credit,S-509,Aurora Transit,100.30,yes,C-23
+invoice,S-510,Pine Valley Rail,200,,AT-317
+invoice,S-0511,Aurora Transit,1299.95,,AT-318
+invoice,X-8,Delta Pavers,900,,DP-55
+invoice,X-10,Delta Pavers,950,,DP-56

@@ -1,0 +1,27 @@
+kind,order,customer,amount,accepted,reference
+work,R-201,Pine Valley Rail,,yes,A-201
+work,R-202,Pine Valley Rail,,yes,A-202
+work,R-203,Pine Valley Rail,,yes,A-203
+work,R-204,Pine Valley Rail,,yes,A-204
+work,R-205,Pine Valley Rail,,no,A-205
+work,R-206,Pine Valley Rail,,,
+work,R-207,Pine Valley Rail,,yes,A-207
+work,R-208,Pine Valley Rail,,yes,A-208
+work,R-209,Pine Valley Rail,,yes,A-209
+work,R-210,Pine Valley Rail,,yes,A-210
+work,S-501,Aurora Transit,,yes,F-501
+work,S-502,Aurora Transit,,yes,F-502
+work,S-503,Aurora Transit,,yes,F-503
+work,S-504,Aurora Transit,1400,yes,F-504
+work,S-505,Aurora Transit,,yes,F-505
+work,S-506,Aurora Transit,,yes,F-506
+work,S-507,Aurora Transit,,yes,F-507
+work,S-508,Aurora Transit,,yes,F-508
+work,S-509,Aurora Transit,,yes,F-509
+work,S-510,Aurora Transit,,yes,F-510
+work,S-511,Aurora Transit,,yes,F-511
+work,X-7,Delta Pavers,750.75,yes,D-7
+work,X-8,Delta Pavers,900,no,D-8
+work,X-9,Delta Pavers,,yes,D-9
+work,X-11,Delta Pavers,1150,yes,D-11
+work,x11,Delta Pavers,1150,no,D-12

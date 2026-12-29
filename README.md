@@ -6,6 +6,8 @@ Calder Coffee has promised to install espresso machines at twelve Meridian hotel
 
 Work the cases in five browser applications, build a specialist to investigate them, then follow the records, tool calls and citations behind each answer. Start offline with the built-in agent or connect a language model and compare the two runs.
 
+**Try an audit with your own records.** [RevenueGuard Investigations](revenueguard/product.md#investigate-a-batch-of-files) matches work orders with contracts, waivers, invoices, credits and receipts. Inspect the sources behind each proposed charge, challenge a finding and export the reviewed recommendation. A separate [benchmark](revenueguard/product.md#compare-investigation-methods) compares the results against per-order labels.
+
 Calder implements its own agents, retrieval, chains and workflow graphs. PostgreSQL stores business records and supports two specialized workloads. TimescaleDB tracks execution and model usage, while pgvector and pgvectorscale search document passages. Redis caches reports and coordinates scheduled work.
 
 [Quick start](#quick-start) · [Five apps](#five-business-applications) · [Connected rollout](#the-connected-rollout) · [Studio](#working-in-studio) · [Models](#using-a-language-model) · [Evaluations](#evaluating-a-change) · [Architecture](#how-the-runtime-works) · [Vector search](#choose-a-vector-search-mode) · [Benchmarks](#vector-search-benchmark) · [Operations](#local-data-and-operations) · [Tests](#running-the-tests)
@@ -45,6 +47,22 @@ Open [Calder AI Studio](http://127.0.0.1:48850/lab/?view=overview) or [the five 
 
 Press **Ctrl+C** to stop a local Python server. Run `docker compose stop` to stop the containers and retain the database volume.
 
+### Find a missed charge
+
+1. Open [RevenueGuard Investigations](http://127.0.0.1:48850/revenueguard/investigate.html). Choose **Rules only** or a [configured local model](#using-a-language-model) and select **Load sample**. Rules use a structured agreement. A model reads the original text and checks the decisions.
+2. Select **Run investigation**. Northline Foods has six orders. In the supplied records, three eligible corrections total **USD 3,701.25**. Another **USD 1,350.50** has already been invoiced and remains unpaid.
+3. Select **NL-103** and open the waiver. Then inspect **NL-104**, where a USD 150.25 credit reduces the charge. **Execution** shows the model calls and tool timings. **Review log** keeps earlier evidence and decisions.
+4. Try **Replace evidence** with a revised batch. Each investigation is separate from the hotel demo and its ledger. Approval records a recommendation in this workspace. It never sends an invoice.
+
+For a larger test, [download the 100-document investigation pack](revenueguard/test_cases/RevenueGuard-100.zip?raw=true). Unzip it and open **Start here.html**. Each of the ten customers has a separate evidence folder and answer key. [Check your first draft](revenueguard/product.md#test-ten-investigations) before reviewing individual orders.
+
+<details>
+<summary>Inspect the Northline findings and the credit behind NL-104</summary>
+
+![RevenueGuard showing a USD 3,701.25 proposal and the credit on order NL-104](docs/screens/revenueguard-investigations.png)
+
+</details>
+
 ### Try a question with a checkable answer
 
 1. Open [SupplyPilot](http://127.0.0.1:48850/supplypilot/) in a fresh session. The order needs two machines delivered by noon. Compare the arrival times and freight charges on the dispatch desk.
@@ -75,7 +93,7 @@ Each app has its own starting data, approvals and event history. Use **Activity*
 | [SupplyPilot](http://127.0.0.1:48850/supplypilot/) | Which route can deliver both machines by noon? | Introduce a road closure or competing order. Compare freight, penalties and the supervisor threshold. | [Dispatch](supplypilot/product.md) |
 | [FieldSense](http://127.0.0.1:48850/fieldsense/) | Which technician and part fit the machine? | Book against a shared calendar and depot. Fail a test on both heads and inspect the escalation. | [Field service](fieldsense/product.md) |
 | [InvoiceIQ](http://127.0.0.1:48850/invoiceiq/) | Does the invoice match the order and receipts? | Split a receipt, apply a supplier credit and inspect the remaining hold before posting. | [Accounts payable](invoiceiq/product.md) |
-| [RevenueGuard](http://127.0.0.1:48850/revenueguard/) | Which accepted installations are billable? | Inspect the Hotel 12 waiver, revise a correction and apply a partial payment. | [Revenue audit](revenueguard/product.md) |
+| [RevenueGuard](http://127.0.0.1:48850/revenueguard/) | Which accepted installations are billable? | [Investigate files](http://127.0.0.1:48850/revenueguard/investigate.html) or reconcile the Hotel 12 waiver and a partial payment in the demo. | [Revenue audit](revenueguard/product.md) |
 
 <details>
 <summary><strong>See the proposal, service, invoice and revenue screens</strong></summary>
@@ -414,11 +432,12 @@ For account-based installations, first import the account file into its own sche
 
 ## Running the tests
 
-Start PostgreSQL and Redis as above, then run both Python commands. The first discovers the root tests. The second names each product test module explicitly because the product folders are not regular Python packages.
+Start PostgreSQL and Redis as above, then run all three Python commands. The first discovers the root tests. The others name the product and investigation tests explicitly because the product folders are not regular Python packages.
 
 ```sh
 python -B -m unittest discover -s . -p "test_*.py" -q
 python -B -m unittest bidforge.test_product supplypilot.test_product fieldsense.test_product invoiceiq.test_product revenueguard.test_product -q
+python -B -m unittest revenueguard.test_analyst revenueguard.test_intake revenueguard.test_investigation revenueguard.test_benchmark revenueguard.test_baselines revenueguard.test_cases -q
 ```
 
 Run the documentation examples and, with Node.js installed, the graph model and layout tests.

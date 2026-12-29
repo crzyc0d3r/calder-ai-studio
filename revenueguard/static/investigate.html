@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Investigations · RevenueGuard</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="ledger.css">
+  <link rel="stylesheet" href="investigate.css">
+  <script src="/lab/models.js" defer></script>
+  <script src="investigate.js" defer></script>
+</head>
+<body>
+<header><div class="wrap">
+  <a href="../" aria-label="RevenueGuard, back to portfolio"><svg viewBox="0 0 36 40" fill="none" aria-hidden="true"><path d="M2 3 18 0l16 3v16q-1 12-16 20Q3 31 2 19Z" fill="#0c503e"/><path stroke="#ceefb0" stroke-width="3" d="M11 24V9h8q11 0 4 8l-7 2 7 9M8 25l18-11"/></svg>RevenueGuard</a>
+  <span class="company">Investigations</span>
+  <nav aria-label="Finance workspace">
+    <a href="./">Demo ledger</a>
+    <a href="../lab/?project=revenueguard">Calder AI Studio ↗</a>
+  </nav>
+</div></header>
+<main class="wrap">
+  <noscript>Enable JavaScript to run or open an investigation.</noscript>
+  <div role="status" id="progress">Loading investigations…</div>
+  <div role="alert" id="problem" hidden><span></span> <button id="retry" class="outline">Reload</button></div>
+  <div id="watchBar" class="folderBar" hidden>
+    <span id="watchStatus" role="status"></span>
+    <button id="stopWatch" class="outline">Stop watching</button>
+  </div>
+  <section id="start" hidden aria-labelledby="heading">
+    <div class="head">
+      <div>
+        <h1 id="heading" tabindex="-1">Investigations</h1>
+        <p id="intro">Find missed charges by matching completed work to contract terms and billing records.</p>
+      </div>
+      <button class="outline" id="cancelRevision" hidden>Back to findings</button>
+    </div>
+    <div class="split">
+      <form id="intake">
+        <div id="drop">
+          <svg viewBox="0 0 188 126" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <g transform="rotate(-10 74 68)">
+              <rect x="20" y="13" width="84" height="98" rx="6" fill="#7ab298"/>
+              <rect x="29" y="8" width="84" height="98" rx="6" fill="#d5f4de"/>
+              <path stroke="#428268" stroke-width="4" d="M43 25h32"/>
+              <path stroke="#82b39a" stroke-width="2" d="M43 39h56M43 48h56M43 57h56M43 66h56"/>
+              <path d="M44 87q19-30 6-1q-2 8 6-2t6 0t12-2" stroke="#34745c" stroke-width="2"/>
+            </g>
+            <rect x="88" y="31" width="74" height="85" rx="5" fill="#0a4134" stroke="#9bdbb6" stroke-width="2"/>
+            <path d="M102 45h19m-19 12h46M102 68h46M102 79h46M102 90h19" stroke="#a7ecc2" stroke-width="3"/>
+            <circle cx="148" cy="88" r="22" fill="#0b513e" stroke="#f4c886" stroke-width="5"/>
+            <path stroke="#f4c886" stroke-width="7" d="m165 105 16 16"/>
+            <path stroke="#d5f4de" stroke-width="3" d="m138 88 7 6 12-13"/>
+          </svg>
+          <div>
+            <h2>Drop your files here</h2>
+            <p>CSV, XLSX, PDF, DOCX, TXT or Markdown</p>
+            <div class="buttons">
+              <button id="choose" type="button">Choose files</button>
+              <button id="sample" type="button">Load sample</button>
+            </div>
+            <input type="file" id="files" multiple hidden accept=".csv,.xlsx,.pdf,.docx,.txt,.md" aria-label="Evidence files">
+          </div>
+        </div>
+        <details id="folderSetup">
+          <summary>Watch a folder</summary>
+          <p>Choose a dedicated folder and review the files before the first run. RevenueGuard reads every supported file directly in that folder, skipping subfolders.</p>
+          <p>While this investigation stays open, stable changes trigger a fresh review of the entire batch. Each local model run uses quota. Approval, a missing file or leaving this investigation stops monitoring.</p>
+          <button class="outline" type="button" id="chooseFolder" aria-describedby="folderHelp">Choose folder</button>
+          <small id="folderHelp"></small>
+        </details>
+        <div id="folderSelection" hidden>
+          <div class="folderBar"><b id="folderName"></b><button id="clearFolder" type="button" class="outline">Cancel</button></div>
+          <small>Review the files below. After you run, file changes will trigger new drafts while this investigation stays open. Local model runs use quota. You approve each proposal.</small>
+        </div>
+        <div id="queue"></div>
+        <details id="formats">
+          <summary>File requirements and column names</summary>
+          <p>Start with work orders. Include invoices and any credits, waivers or receipts. Use USD amounts in dollars, with up to two decimal places.</p>
+          <p>For a UTF-8 CSV or Excel sheet, use these columns.</p>
+          <code>kind,order,customer,amount,accepted,reference</code>
+          <ul>
+            <li><b>work</b> needs a work order ID. Mark sign-off as yes or no in accepted. Provide a rate or a matching contract.</li>
+            <li><b>contract</b> needs a customer or order and a rate in amount.</li>
+            <li><b>invoice</b>, <b>credit</b> and <b>receipt</b> need an order, amount and unique reference. Mark credit approval in accepted.</li>
+            <li><b>waiver</b> needs an order. Mark signature status in accepted.</li>
+          </ul>
+          <p>Text, Markdown, Word and searchable PDF documents need a model. Scans need a text layer.</p>
+          <p>Up to 16 files with distinct names, 4 MiB apiece and 8 MiB total. Limit the batch to 1,000 records and 120,000 text characters.</p>
+          <p>Each model call allows 32,000 input characters, including the linked evidence and record details. Split larger batches by customer.</p>
+        </details>
+        <div class="fields">
+          <div><label for="title">Investigation name</label>
+            <input required id="title" maxlength="100" placeholder="Customer or billing period"></div>
+          <div><label for="model">Analysis method</label>
+            <select id="model" aria-describedby="method"></select></div>
+        </div>
+        <p id="method"></p>
+        <button class="primary" id="run">Run investigation</button>
+        <small>Findings stay in this workspace. Approval records a recommendation and never sends an invoice.</small>
+      </form>
+      <aside id="saved" aria-labelledby="savedHeading">
+        <h2 id="savedHeading">Saved investigations</h2>
+        <div id="recent"></div>
+      </aside>
+    </div>
+  </section>
+  <section id="report" hidden aria-labelledby="caseTitle">
+    <button id="back" class="quiet">‹ All investigations</button>
+    <div class="head">
+      <div><p id="revision"></p><h1 id="caseTitle" tabindex="-1"></h1></div>
+      <div class="buttons">
+        <button class="outline" id="latest" hidden>View latest revision</button>
+        <button class="outline" id="replace">Replace evidence</button>
+        <button class="outline" id="export">Export CSV</button>
+        <button class="primary" id="approve">Approve proposal</button>
+      </div>
+    </div>
+    <section id="summary" aria-label="Reconciliation summary"></section>
+    <div id="warnings"></div>
+    <nav id="views" aria-label="Investigation views">
+      <button data-view="findings" aria-pressed="true">Findings</button>
+      <button data-view="trace" aria-pressed="false">Execution</button>
+      <button data-view="history" aria-pressed="false">Review log</button>
+    </nav>
+    <section class="split" id="findings">
+      <div>
+        <div class="flex" id="toolbar">
+          <input type="search" id="search" aria-label="Search orders or customers" placeholder="Search orders or customers">
+          <select id="filter" aria-label="Filter findings by status"></select>
+        </div>
+        <div id="orders"></div>
+      </div>
+      <aside id="proofPanel" class="evidence" aria-label="Selected finding" tabindex="-1"></aside>
+    </section>
+    <section id="trace" hidden aria-label="Execution"></section>
+    <section id="history" hidden aria-label="Review log"></section>
+  </section>
+</main>
+<dialog id="decision" aria-labelledby="decisionTitle">
+  <form id="confirm">
+    <div class="flex"><h2 id="decisionTitle"></h2><button type="button" id="close" aria-label="Close">×</button></div>
+    <p id="context"></p>
+    <label for="note">Review note</label>
+    <textarea id="note" minlength="5" maxlength="500" required rows="4" placeholder="Explain the evidence behind this decision"></textarea>
+    <div class="buttons">
+      <button type="button" id="cancel">Cancel</button>
+      <button class="primary" id="submitDecision"></button>
+    </div>
+  </form>
+</dialog>
+</body>
+</html>

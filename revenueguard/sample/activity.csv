@@ -1,0 +1,5 @@
+kind,order,amount,accepted,reference
+invoice,NL-102,1450.50,,IN-082
+credit,NL-104,150.25,yes,CM-118
+receipt,NL-102,600.00,,PAY-12
+invoice,nl106,500.00,,IN-095
