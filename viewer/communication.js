@@ -66,6 +66,7 @@ function describeCall(s){
   if(s.error||!d)return summary(s)
   if(d.reason)return d.reason
   if(d.tool)return 'Selected '+d.tool+'()'
+  if(s.name==='model.schedule'&&Array.isArray(d.tools))return 'Parallel · '+d.tools.map(name=>name+'()').join(' + ')
   if(typeof d.supported==='boolean')return d.supported?'All claims supported':'Unsupported claims · '+d.unsupported.join(', ')
   if(Array.isArray(d.results))return count(d.results.length,'result')+' · '+d.results.map(v=>v.title||v.id).join(' / ')
   if(Array.isArray(d.accepted))return 'Accepted '+(d.accepted.join(', ')||'none')+(d.rejected?.length?' · Rejected '+d.rejected.join(', '):'')
@@ -89,7 +90,10 @@ function message(s,run){
   const heading=`<span class="participants"><strong>${esc(sender)}</strong>${recipient?icon('up')+'<b>'+esc(recipient)+'</b>':''}</span>`
   const model=s.kind==='model'&&child
   const messages=model?(s.inputs?.request||s.inputs)?.messages:null
-  const prompts=messages?.map(m=>`<span class="utterance"><b>${esc(m.role)}</b>${esc(m.content)}</span>`).join('')||''
+  const prompts=messages?.map(m=>{
+    const text=m.content||(Array.isArray(m.tool_calls)?m.tool_calls.map(t=>(t.function?.name||'tool')+'()').join(' + '):'')
+    return `<span class="utterance"><b>${esc(m.role)}${m.name?' · '+esc(m.name):''}</b>${esc(text)}</span>`
+  }).join('')||''
   const response=s.kind==='input'?s.inputs?.question:child?describeCall(s):s.outputs?.answer||s.summary||summary(s)
   const typed=child?`<span class="request">${icon('up')}<span>${argumentsFor(s.inputs)}</span></span>`:''
   const tag=s.reused||child&&byId(s.parent)?.reused?'Reused':s.status==='error'?'Failed':s.status==='running'?'Running':s.retry_of?'Retry':child?labels[s.kind]:s.agent?s.name:''
@@ -297,13 +301,16 @@ class Communication extends HTMLElement{
     const before=run.spans.filter(n=>s.parents?.includes(n.id))
     const after=run.spans.filter(n=>n.parents?.includes(s.id))
     const links=parent?jump(parent,'down'):before.map(n=>jump(n,'down')).join('')+after.map(n=>jump(n,'up')).join('')
-    const chosen=s.outputs?.tool_calls?.[0]?.id
-    const match=chosen?this.rows.find(n=>n.tool_call_id===chosen):s.tool_call_id?this.rows.find(n=>n.outputs?.tool_calls?.some(t=>t.id===s.tool_call_id)):null
+    const requests=row=>Array.isArray(row.outputs?.tool_calls)?row.outputs.tool_calls:[]
+    const chosen=requests(s)
     const totals=s.outputs?.usage
     const metrics=s.kind==='model'&&s.outputs?.model?`<section class="modelReceipt"><b>${esc(s.outputs.model)}</b>
       <span>${esc(totals?.prompt_tokens??'—')} input · ${esc(totals?.completion_tokens??'—')} output · ${s.outputs.cost_usd==null?'API cost unknown':'$'+Number(s.outputs.cost_usd).toFixed(6)+' API cost'}</span></section>`:''
-    const link=chosen||s.tool_call_id?`<div class="nativeCall"><small>Tool call · ${esc(chosen||s.tool_call_id)}</small>
-      ${match?jump(match,chosen?'up':'down'):''}</div>`:''
+    const link=(s.tool_call_id?[{id:s.tool_call_id}]:chosen).map(({id})=>{
+      const match=s.tool_call_id?this.rows.find(n=>requests(n).some(t=>t.id===id)):this.rows.find(n=>n.tool_call_id===id)
+      return `<div class="nativeCall"><small>Tool call · ${esc(id)}</small>
+        ${match?jump(match,s.tool_call_id?'down':'up'):''}</div>`
+    }).join('')
     const ready=!this.hasAttribute('standalone')&&run.isAgent&&!run.isWorkflow&&run.id&&step.resumable
     const handoff=s.handoff?`<div class="handoff">${esc(s.handoff.from)} ${icon('up')} ${esc(s.handoff.to)}</div>`:''
     const attempts=s.attempt_log||[]
@@ -313,8 +320,9 @@ class Communication extends HTMLElement{
       <div class="head"><span class="status ${s.status==='error'?'bad':''}">${s.status==='error'?'Failed':s.status==='running'?'Running':step.reused?'Reused checkpoint':'Completed'}</span>
         <span>${s.start_ms==null?'':'+'+time(s.start_ms)+' · '}${s.parent?'Attempt '+(esc(s.attempt||1)):esc(count(s.attempts||1,'attempt'))}</span></div>
     </header>
-    ${links||ready?`<div class="links">${links}${ready?`<button data-resume="${esc(step.id)}" title="Run this step and all following steps on a new branch">${icon('retry')}Rerun from step ${esc(step.id)}</button>`:''}</div>`:''}
+    ${links||ready?`<div class="links">${links}${ready?`<button data-resume="${esc(step.batch||step.id)}" title="Run the entire turn and all following steps on a new branch">${icon('retry')}Rerun ${step.batch?'group ':''}from step ${esc(step.batch||step.id)}</button>`:''}</div>`:''}
     <div class="exchange">${metrics}${link}
+    ${s.batch?'<p>Parallel tools · Step '+esc(s.batch)+'</p>':''}
     ${s.summary?'<p>'+esc(s.summary)+'</p>':''}${handoff}
     ${s.calls?.length?'<div class="outgoing">'+s.calls.map(c=>jump(c,'up')).join('')+'</div>':''}
     ${attempts.length>1?attempts.map(a=>`<details><summary>Attempt ${esc(a.attempt)} · ${esc(a.status)} · ${time(a.ms)}</summary><pre>${raw(a)}</pre></details>`).join(''):''}

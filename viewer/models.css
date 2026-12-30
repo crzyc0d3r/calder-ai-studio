@@ -24,12 +24,17 @@
 #streamDraft:not(:empty){border-top:1px solid #427167;padding-top:10px;margin-top:11px;white-space:pre-line;max-height:150px;overflow:auto}
 .lmConnection{margin-bottom:20px}
 .lmConnection h2{font-size:21px}
+.lmDiscovery,.policyCheck{display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer}
+.lmDiscovery input,.policyCheck input{margin:0;accent-color:var(--pine);flex:none}
+.lmDiscovery input{height:17px;width:17px}
 .lmReset{color:var(--pine);padding:4px 8px}
 .lmFields{display:grid;grid-template-columns:minmax(12rem,1fr) 7rem 8rem auto;align-items:end;gap:12px;margin:16px 0 8px}
-.lmFields label{display:grid;gap:5px;min-width:0;font-size:14px;font-weight:600}
+.lmFields label,.lmPrimary label,.policyFields label{display:grid;gap:5px;min-width:0;font-size:14px;font-weight:600}
 .lmFields input,.lmFields select,.lmFields button{height:42px}
-.lmFields input,.lmFields select{width:100%;font-weight:400}
+.lmFields input,.lmFields select,.lmPrimary select,.policyFields :is(input,select){width:100%;font-weight:400;text-overflow:ellipsis}
 .lmFields .row{flex-wrap:nowrap}
+.lmPrimary{display:grid;grid-template-columns:minmax(0,1fr) 1fr;align-items:end;gap:20px;margin-top:12px}
+.lmPrimary small{padding-bottom:3px}
 .lmPermission{display:flex;align-items:baseline;gap:8px;font-size:14px;margin-top:10px;cursor:pointer}
 .lmPermission input{margin:0;accent-color:var(--pine);flex:none}
 .lmMessage:not(:empty){margin-top:12px;border-radius:8px;padding:9px 12px;font-size:14px;overflow-wrap:anywhere;background:var(--paper)}
@@ -41,6 +46,7 @@
 }
 @media(max-width:620px){
   .lmFields{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .lmPrimary{grid-template-columns:minmax(0,1fr);gap:5px}
   .lmFields label:first-child{grid-column:1/-1}
   .lmFields button{flex:1;height:auto;min-height:42px;padding:9px 5px}
   .lmReset{padding-inline:0}
@@ -55,10 +61,50 @@
 .assignments b,#editorModels b{font-size:15px;font-weight:620}
 .assignments small,#editorModels small,.usageTable small,.meterRow small{display:block;font-weight:430;font-size:13px;margin-top:3px}
 .assignments select,#editorModels select{width:100%;max-width:100%;text-overflow:ellipsis}
+#roleForm .assignments label{grid-template-columns:100%;gap:8px}
+#roleForm .assignments span{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px}
 #savedModels{color:#12614f;font-size:14px;margin-top:8px}
-.provider{padding:11px 14px;background:#f0f6f3;border-radius:9px;font-size:14px;margin-top:7px;overflow-wrap:anywhere}
-.provider div{font:13px var(--mono);margin:5px 0}
-.provider small{font-size:13px}
+.modelColumn{display:grid;gap:20px;min-width:0}
+.modelHelp code{color:var(--pine);font:13px var(--mono);overflow-wrap:anywhere}
+.provider{padding:12px 14px;background:#f0f6f3;border-radius:10px;border:1px solid transparent;font-size:14px;margin-top:7px;overflow-wrap:anywhere}
+details.provider{padding:0}
+.provider>summary{padding:12px 14px;line-height:1.5;color:var(--pine)}
+.provider small{display:block;font-size:13px;font-weight:440;margin-top:4px}
+.provider>summary small{margin-left:14px}
+.provider[open]{background:white;border-color:#78aa98}
+.provider[open]>summary{background:#f0f6f3;border-radius:10px 10px 0 0}
+.modelPolicy{padding:15px}
+.policyFields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr));gap:12px;margin-bottom:10px}
+.modelPolicy .row{margin-top:14px}
+.policyGroup{border-top:1px solid var(--b);padding:12px 0;margin-top:10px}
+.policyGroup+.policyGroup{margin-top:0}
+.policyGroup>summary{color:var(--pine)}
+.policyGroup>.policyFields{margin-top:12px}
+.policyCheck{margin:4px 0 7px}
+.profileMeta{padding-bottom:12px;margin-bottom:14px;border-bottom:1px solid var(--b)}
+.profileMeta .row{margin-top:9px;gap:6px}
+.profileMeta button{padding:6px 12px}
+.removeProfile{color:#a3381d;margin-left:auto}
+.removeProfile:hover{color:#76200c;background:#fff1eb}
+.profileEditor{width:min(650px,96vw);overflow-wrap:anywhere}
+.profileEditor .paneltop{min-height:60px;height:auto;padding-block:10px;gap:8px;flex-wrap:wrap}
+.profileEditor h2{font-size:20px}
+.profileBody{padding:18px 22px 4px}
+.profileBody p{font-size:14px;margin:0 0 14px}
+.profileBody small{font-size:13px;display:block;margin:4px 0;line-height:1.55}
+.profileBody .endpointFields{display:grid;grid-template-columns:155px minmax(0,1fr);gap:12px}
+.profileBody .requestPreview{background:#f0f6f3;color:var(--pine);padding:8px 10px;margin:0;border-radius:7px;overflow-wrap:anywhere}
+.profileBody .profileAuth{margin:0}
+.profileBody .requestPreview.warning{background:#fff2ec}
+.profileBody .warning,.provider .warning{color:#944019}
+.profileEditor .policyFields{grid-template-columns:repeat(2,minmax(0,1fr))}
+.profileEditor .full{grid-column:1/-1}
+.profileFooter{position:sticky;bottom:0;background:white;border-top:1px solid var(--b);padding:12px 22px}
+.profileFooter .lmMessage:not(:empty){margin:0 0 10px}
+@media(max-width:530px){
+  .profileEditor .policyFields,.profileBody .endpointFields{grid-template-columns:100%}
+  .profileBody,.profileFooter{padding-inline:14px}
+}
 #editorModels{margin:0;min-width:0;padding:0;border:0}
 #editorModels legend{font-size:16px;font-weight:650;padding:0 0 8px}
 #editorModels label{margin:0;display:grid}
@@ -79,5 +125,5 @@
 .tokLegend{text-align:right;font-size:13px;color:var(--muted)}
 .tokLegend:before,.tokLegend span:before{content:'';display:inline-block;width:9px;height:9px;border-radius:3px;margin:0 6px 0 15px}
 
-@media(max-width:1100px){.modelGrid{grid-template-columns:100%}}
+@media(max-width:1100px){.modelGrid{grid-template-columns:100%}.modelColumn{display:contents}.modelColumn>article:first-child{order:-1}}
 @media(max-width:680px){.modelStrip button{font-size:12px}.modelStrip small,.modelStrip summary{font-size:12px}.assignments label,#editorModels label{grid-template-columns:100%;gap:8px}.modelTotals{padding:13px 10px;gap:4px;font-size:12px}.modelTotals b{font-size:17px}.meterRow{grid-template-columns:1fr auto}.meterBar{display:none}}

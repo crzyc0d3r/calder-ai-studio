@@ -20,7 +20,7 @@
 .ev-next small{display:block;font-size:13px;color:#c5dfd8}
 .ev-block{font-size:14px;color:#ffddba}
 .ev-record{display:block;max-width:72ch;overflow-wrap:anywhere;line-height:1.45}
-.ev-roles{overflow-wrap:anywhere}
+.ev-roles,.ev-options,.ev-methods button b,.ev-subhead h2,.ev-key summary,#evProgress{overflow-wrap:anywhere}
 .ev-methods button small{display:block}
 #evRunning:has(#evProgress:not(:empty)){margin:0 0 12px;padding:12px 16px;background:#e0f3e7;border-radius:10px}
 #evProgress{color:var(--pine);font-size:14px;font-weight:600}
@@ -79,6 +79,7 @@
 .ev-table tr.active>*{background:#f2f9f3}
 .ev-table tr>th:first-child{position:sticky;left:0;background:white;box-shadow:1px 0 0 var(--b)}
 .ev-table .ev-text{padding:0}
+.ev-table th .ev-text{max-width:24ch;white-space:normal;overflow-wrap:anywhere;text-align:left}
 .ev-score{background:linear-gradient(to right,#8fd8b8 var(--ev-width),#e8eeea var(--ev-width)) left bottom/100% 3px no-repeat;display:block;padding-bottom:5px;min-width:44px}
 .ev-score.ev-negative{background-image:linear-gradient(to right,#e29274 var(--ev-width),#e8eeea var(--ev-width))}
 .ev-key{padding:14px 20px;color:var(--muted);font-size:14px;border:0}

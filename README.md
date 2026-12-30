@@ -111,7 +111,9 @@ Try the [100 sample documents](revenueguard/test_cases/RevenueGuard-100.zip?raw=
 
 ### Using a language model
 
-On Docker Desktop, start the LM Studio server and load one chat model. Open **More → Settings → Models** to check your assignments. If LM Studio runs on another computer, [enter its IP address and test the connection](docs/calder.md#use-lm-studio-on-another-computer). A fresh project can select a local model automatically. **All offline** lets you try the same case with rules and source excerpts alone. Compare the two runs in **Inspect calls**. See [model setup](docs/calder.md#connect-a-model) for embeddings and Ollama.
+Open **More → Settings → Models → Add model** to [connect a Chat Completions endpoint](docs/calder.md#add-a-model-manually). Paste the exact request URL or an API base URL, enter the model ID and choose how to authenticate. Use **Test connection** to send a sample prompt. You can assign different models and generation settings to the coordinator, writer and reviewer. See the guides for [LM Studio on another computer](docs/calder.md#use-lm-studio-on-another-computer), [Cerebras](docs/calder.md#connect-cerebras) and [server-managed models](docs/calder.md#additional-providers).
+
+For a first comparison, run the same question with **All offline** and then with a model assigned to **Writer**. Open **Inspect calls** to see the difference. To have several models work on one question, [choose a workflow strategy](docs/calder.md#choose-a-workflow-strategy). See [model setup](docs/calder.md#connect-a-model) for embeddings and Ollama.
 
 ## Guides
 

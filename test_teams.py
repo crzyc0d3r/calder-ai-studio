@@ -8,7 +8,7 @@ from unittest.mock import patch
 from calder import storage
 from calder.testing import workspace
 from calder import teams, telemetry, providers, operations
-from calder.lab import Workbench
+from calder.lab import Workbench, sample
 
 QUESTION = "How many projectors are ready at Harbor Depot?"
 
@@ -177,6 +177,38 @@ class TeamCase(unittest.TestCase):
             self.assertTrue(result["sources"])
             self.assertEqual(result["cited"],[])
             self.assertIn("do not answer",result["answer"])
+
+    def test_team_quote_policy_preserves_guidance_and_requires_original_text(self):
+        agent=dict(teams.DEFAULT_AGENT, model="writer", personality="Careful analyst",
+                   filter="Depot stock ledger", limit=1)
+        state=dict(question=QUESTION, case=sample("atlas",QUESTION), result={}, tips="Verify the stock.",
+                   used=0, calls=0, spent=0)
+        def run():
+            return teams.run_agent(None,self.owner,"atlas",state,agent,dict(tools=[]),[])
+        profile=dict(id="writer", provider="Test", model="example", label="Quote",
+                     base_url="http://127.0.0.1:1234/v1", writer_mode="quote",
+                     reasoning_default=True, reasoning_tokens=512)
+        with patch.dict(os.environ,CALDER_PROVIDERS_JSON=json.dumps([profile])), patch.object(providers,"chat") as chat:
+            chat.return_value=dict(content='{"quote":true}')
+            result=run()
+            self.assertEqual(chat.call_args.args[0], "writer")
+            self.assertEqual(chat.call_args.kwargs["max_tokens"], 64+512)
+            self.assertTrue(result["supported"])
+            self.assertEqual(result["answer"],"Harbor Depot has eight Lumiere projectors ready. [1]")
+            self.assertIn("Careful analyst",str(chat.call_args.args[1]))
+            self.assertIn(state["tips"],str(chat.call_args.args[1]))
+            self.assertEqual(chat.call_args.kwargs["response_format"]["json_schema"]["name"],"quotation")
+            chat.return_value=dict(content='{"quote":false}')
+            self.assertFalse(run()["supported"])
+            agent.update(filter="",limit=3)
+            chat.return_value=dict(content=json.dumps(dict(claims=[dict(
+                text="Harbor Depot has 8 Lumiere projectors ready.", citations=[1])])))
+            with self.assertRaisesRegex(ValueError,"verbatim"):
+                run()
+            self.assertEqual(chat.call_args.kwargs["response_format"]["json_schema"]["name"],"cited_answer")
+            chat.return_value=dict(content=json.dumps(dict(claims=[dict(
+                text="Harbor Depot has eight Lumiere projectors ready.", citations=[1])])))
+            self.assertTrue(run()["supported"])
 
     def test_role_and_guidance_reach_writer_and_unsupported_amount_is_withheld(self):
         model_output=dict(content=json.dumps(dict(claims=[dict(text="There are 999 projectors.",citations=[1])])),

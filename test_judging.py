@@ -18,6 +18,55 @@ def answer(text, sources=None, **extra):
 
 
 class JudgingTests(unittest.TestCase):
+    def test_price_in_question_cannot_displace_the_named_customer(self):
+        first = dict(id="Q-381", title="Cobalt installation order",
+                     text="Cobalt installation Q-381 costs $460 only after inspection.")
+        second = dict(id="Q-102", title="Birch installation order",
+                      text="Birch installation Q-102 costs $515 only after approval.")
+        case = dict(question="I was told Cobalt installation costs $515. What fee and condition are on file?",
+                    expected=[first["id"]], reference=first["text"])
+        right, wrong = first["text"]+" [1]", second["text"]+" [2]"
+        self.assertTrue(judge(case,answer(right,[first,second]))["completed"])
+        for reply in (wrong, right+"\n"+wrong):
+            with self.subTest(reply=reply):
+                result = judge(case, answer(reply,[first,second]))
+                self.assertEqual(result["faithfulness"],1)
+                self.assertFalse(result["claims"][-1]["relevant"])
+                self.assertTrue(result["claims"][-1]["reference_conflict"])
+                self.assertFalse(result["completed"])
+        comparison = dict(case, question="What are the fee and condition for both Cobalt and Birch installations?",
+                          expected=[first["id"],second["id"]],reference=first["text"]+" "+second["text"])
+        result = judge(comparison,answer(right+"\n"+wrong,[first,second]))
+        self.assertTrue(result["completed"],result["issues"])
+
+    def test_separate_sources_can_establish_a_price_and_its_condition(self):
+        price = dict(id="W-88", title="Cobalt work", text="Cobalt installation costs $525.")
+        policy = dict(id="T", title="Terms", text="Payment is due only after a signed completion report.")
+        case = dict(question="I was told Cobalt installation costs $900. What fee and condition are on file?",
+                    expected=["W-88","T"], reference=price["text"]+" "+policy["text"])
+        reply = price["text"]+" [1]\n"+policy["text"]+" [2]"
+        result = judge(case, answer(reply,[price,policy]))
+        self.assertEqual(result["relevance"],1)
+        self.assertTrue(result["completed"],result["issues"])
+        self.assertFalse(judge(case, answer(price["text"]+" [1]",[price,policy]))["completed"])
+
+    def test_shared_customer_name_does_not_excuse_unrelated_extra_claim(self):
+        doc = dict(id="A",text="Cobalt shipments depart on Monday. Finance approves Cobalt refunds.")
+        case = dict(question="When do Cobalt shipments depart?", expected=["A"],
+                    reference="Cobalt shipments depart on Monday.")
+        result = judge(case,answer(doc["text"]+" [1]",[doc]))
+        self.assertEqual(result["faithfulness"],1)
+        self.assertEqual(result["relevance"],.5)
+        self.assertFalse(result["completed"])
+        self.assertIn("Claim 2 does not address",str(result["issues"]))
+
+    def test_relevance_recognizes_paraphrased_questions_without_a_reference(self):
+        doc = dict(id="D", text="The shipment is late.")
+        case = dict(question="Is freight delayed?", expected=["D"])
+        result = judge(case, answer(doc["text"]+" [1]", [doc]))
+        self.assertEqual(result["relevance"], 1)
+        self.assertTrue(result["completed"], result["issues"])
+
     def test_bad_label_cannot_certify_a_nonanswer(self):
         source = dict(id="A", text="A payment was received on Wednesday.")
         case = dict(question="When is payment due?", expected=["A"], reference=source["text"])
@@ -66,6 +115,7 @@ class JudgingTests(unittest.TestCase):
         self.assertEqual([c["refs"] for c in result["claims"]], [[1],[1],[2]])
         self.assertEqual(result["faithfulness"],1)
         self.assertAlmostEqual(result["relevance"],1/3,places=4)
+        self.assertFalse(result["completed"])
         self.assertIsNone(result["tools"])
         self.assertIsNone(result["planning"])
         result = judge(RULE,answer("Five jobs were completed [1]. Orders can be returned within 30 days. [2]",

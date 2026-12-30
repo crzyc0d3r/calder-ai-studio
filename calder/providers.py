@@ -2,22 +2,186 @@
 from copy import deepcopy
 from hashlib import sha256
 from http.client import HTTPConnection, HTTPSConnection, HTTPException
-from ipaddress import ip_address
+from time import monotonic
 import json
 import math
-import os
 import re
 from urllib.parse import urlsplit
 
-from . import lmstudio
+from . import endpoints, lmstudio, model_profiles, output_formats, storage
 
 
 _LIMIT = 2_000_000
-_PRICES = ("input_per_million", "output_per_million")
+_PRICES = model_profiles.RATES
 _PUBLIC = ("id", "label", "provider", "model", "local", *_PRICES)
-_FIELDS = set(_PUBLIC) - {"local"} | {"base_url", "key_env"}
+_RANGES = {
+    "temperature": (0, 2), "top_k": (0, 100000), "top_p": (0, 1), "min_p": (0, 1),
+    "repetition_penalty": (0, 2), "frequency_penalty": (-2, 2), "presence_penalty": (-2, 2),
+    "seed": (0, 2147483647), "max_tokens": (1, 131072),
+}
+_DEFAULTS = dict(reasoning_effort="default", reasoning_tokens=2048, parallel_tools="auto",
+                 tool_choice="auto", writer_mode="claims", stream=True, omit_temperature=False,
+                 **dict.fromkeys(_RANGES))
+_EFFORTS = ("none", "on", "minimal", "low", "medium", "high", "xhigh", "max")
+_FIELDS = (set(_PUBLIC) - {"local"}) | set(_DEFAULTS) | {
+    "base_url", "key_env", "url_mode", "auth_header", "auth_scheme", "output_mode",
+    "max_tokens_field", "stream_usage", "reasoning_options", "reasoning_default"}
+
+
+def _checked(values, options):
+    if not isinstance(values, dict) or set(values) - _DEFAULTS.keys():
+        raise ValueError("Invalid model settings.")
+    config = {**_DEFAULTS, **values}
+    for field, (low, high) in _RANGES.items():
+        value = config[field]
+        if value is None:
+            continue
+        integral = field in ("seed", "top_k", "max_tokens")
+        if (type(value) not in ((int,) if integral else (int, float)) or not low <= value <= high
+                or field in ("top_p", "repetition_penalty") and value == 0):
+            raise ValueError(f"Choose a supported value for {field} or leave it blank.")
+    if type(config["stream"]) is not bool or type(config["omit_temperature"]) is not bool:
+        raise ValueError("Choose valid streaming and temperature settings.")
+    if config["omit_temperature"] and config["temperature"] is not None:
+        raise ValueError("Clear the temperature override before omitting temperature.")
+    effort = config["reasoning_effort"]
+    if (effort != "default" and effort not in (options or _EFFORTS)
+            or effort == "on" and not options
+            or type(config["reasoning_tokens"]) is not int or not 0 <= config["reasoning_tokens"] <= 32768
+            or config["parallel_tools"] not in ("auto", "parallel", "serial")
+            or config["tool_choice"] not in ("auto", "required")
+            or config["writer_mode"] not in ("claims", "quote")):
+        raise ValueError("Choose supported reasoning, tool and writing settings for this model.")
+    return config
+
+
+def _identity(row):
+    key = row["id"]
+    target = [row["base_url"], row["model"], "lmstudio" if _studio_id(key) else key]
+    if row.get("url_mode") == "exact":
+        target.append("exact")
+    return sha256(json.dumps(target).encode()).hexdigest()
+
+
+def _studio_id(key):
+    return re.fullmatch(r"lmstudio(?:-[0-9a-f]{24})?", key)
+
+
+def attach(owner, db):
+    model_profiles.attach(owner, db)
+    owner.model_preferences = dict(db.execute(
+        "SELECT identity_key,settings FROM calder_model_preferences WHERE owner=%s", (str(owner),)))
+
+
+def settings_revision(owner):
+    """Manual edits depend only on stored settings, even if a server goes offline."""
+    state = (owner.lmstudio_revision, owner.model_discovery, owner.manual_profiles, owner.model_preferences)
+    return sha256(json.dumps(state,sort_keys=True).encode()).hexdigest()
+
+
+def configure(owner, body):
+    from . import operations
+    operations.require(owner, "admin")
+    operations.require(owner, "model")
+    lmstudio.attach(owner)
+    with operations.bind(owner), storage.connect(owner.database, owner=owner) as db:
+        storage.lock(db, "lmstudio", str(owner))
+        version = db.execute("SELECT revision FROM lmstudio_settings WHERE owner=%s", (str(owner),)).fetchone()
+        attach(owner, db)
+        action = body["action"]
+        key = body.get("profile")
+        manual = isinstance(key, str) and key in owner.manual_profiles
+        live = action == "model_policy_save" and not manual
+        outdated = (body.get("profile_revision") != revision() if live
+                    else body.get("settings_revision") != settings_revision(owner))
+        if (version[0] if version else 0) != owner.lmstudio_revision or outdated:
+            raise ValueError("Model profiles changed. Refresh Settings and try again.")
+        profiles = owner.manual_profiles
+        preferences = owner.model_preferences.copy()
+        if action != "model_policy_save":
+            previous = owner.manual_profiles.get(key) if manual else None
+            key, profiles, discover, pending = model_profiles.save(owner, db, action, body)
+            if previous and (action == "model_profile_remove" or
+                             _identity(dict(previous,id=key)) != _identity(dict(profiles[key],id=key))):
+                old = _identity(dict(previous,id=key))
+                db.execute("DELETE FROM calder_model_preferences WHERE owner=%s AND identity_key=%s",
+                           (str(owner), old))
+                preferences.pop(old, None)
+            operations._event(db, owner, action, key)
+        if action in ("model_policy_save", "model_profile_save"):
+            row = _selected(key) if live else dict(profiles[key], id=key)
+            if not row:
+                raise ValueError("Choose an available model profile.")
+            config = _checked(body.get("policy"), row.get("reasoning_options"))
+            identity = _identity(row)
+            db.execute("""INSERT INTO calder_model_preferences(owner,identity_key,settings)
+                          VALUES (%s,%s,%s::jsonb) ON CONFLICT(owner,identity_key)
+                          DO UPDATE SET settings=excluded.settings""", (str(owner), identity, json.dumps(config)))
+            if action == "model_policy_save":
+                operations._event(db, owner, action, row["id"])
+            preferences[identity] = config
+    owner.model_preferences = preferences
+    if action != "model_policy_save":
+        owner.manual_profiles, owner.model_discovery = profiles, discover
+        owner.lmstudio_models = None
+    if action in ("model_profile_save", "model_profile_remove"):
+        model_profiles.publish_key(owner, key, pending)
+    if action in ("model_profile_remove", "model_discovery_save"):
+        return {"ok": True}
+    return {"ok": True, "profile": key}
+
+
+def test_profile(owner, body):
+    """Exercise the saved endpoint through the same client as a run, with no project data."""
+    from . import operations
+    operations.require(owner, "admin")
+    operations.require(owner, "model")
+    lmstudio.attach(owner)
+    with operations.bind(owner):
+        key = body.get("profile")
+        if not isinstance(key, str) or key not in getattr(owner, "manual_profiles", {}):
+            raise ValueError("Choose a saved manual profile.")
+        if body.get("profile_revision") != revision():
+            raise ValueError("Model profiles changed. Refresh Settings and try again.")
+        row = _selected(key)
+        if not row["local"] and body.get("allow_remote") is not True:
+            raise ValueError("Confirm the remote test before sending a request.")
+        start = monotonic()
+        reply = chat(key, [{"role": "user", "content": "Reply only with OK."}],
+                     max_tokens=min(512, _token_limit(row, 64)))
+        if not reply.get("content", "").strip():
+            raise ValueError("The endpoint returned no text. Check reasoning and token settings.")
+        return dict(ok=True, ms=round(1000 * (monotonic() - start)), model=row["model"])
+
+
+def _cerebras():
+    names = (storage._get("CALDER_CEREBRAS_MODELS") or "").split(",")
+    for model in dict.fromkeys(name.strip() for name in names if name.strip()):
+        rates = {}
+        for field in _PRICES:
+            value = storage._get("CALDER_CEREBRAS_" + field.upper())
+            if value:
+                rates[field] = float(value)
+        yield dict(id="cerebras-" + sha256(model.encode()).hexdigest()[:20], model=model, label=model,
+                   provider="Cerebras", base_url=model_profiles.CEREBRAS, key_env="CEREBRAS_API_KEY",
+                   max_tokens_field="max_completion_tokens", stream_usage=False, **rates)
+
+
 _FINISH = {"stop", "length", "content_filter", "tool_calls"}
 _THOUGHT = re.compile(r"<(/?)(think|analysis|thinking|reasoning|thought)(?:\s[^>]*)?>", re.I)
+
+
+class ProviderRejected(ValueError):
+    """Expose an actionable status without forwarding a service's response body."""
+    def __init__(self,status):
+        message={
+            400:"Check the model's reasoning, tool and output format settings.",
+            401:"Check the provider API key on the server.",
+            403:"Check the provider account's access to this model.",
+            404:"Check the model ID and provider endpoint.",
+            429:"Provider rate or quota limit reached."
+        }.get(status,"Check the provider's availability and model settings.")
+        super().__init__(f"Model request rejected (HTTP {status}). {message}")
 
 
 class CompletionLimit(ValueError):
@@ -28,46 +192,34 @@ class CompletionLimit(ValueError):
 
 
 def completion_limit(profile, answer_tokens):
-    """LM Studio counts reasoning and final output against the same generation limit."""
-    if profile == "lmstudio" and lmstudio.reasoning_enabled():
-        return answer_tokens + 2048
-    return answer_tokens
+    """Reserve space for reasoning only when requested or advertised by the endpoint."""
+    return _token_limit(_selected(profile) or {}, answer_tokens)
 
 
-def _endpoint(url):
-    if not isinstance(url, str) or re.search(r"[\s\\?#\x00-\x1f]", url):
-        raise ValueError()
-    endpoint = urlsplit(url)
-    host = endpoint.hostname
-    if not host or "@" in endpoint.netloc or endpoint.port == 0:
-        raise ValueError()
-    try:
-        local = ip_address(host).is_loopback
-    except ValueError:
-        local = host == "localhost"
-    if endpoint.scheme != "https" and not (local and endpoint.scheme == "http"):
-        raise ValueError()
-    return endpoint, local
+def _token_limit(row, answer_tokens):
+    config = row.get("policy", _DEFAULTS)
+    effort = config["reasoning_effort"]
+    enabled = row.get("reasoning_default", False) if effort == "default" else effort != "none"
+    return (config.get("max_tokens") or answer_tokens) + (config["reasoning_tokens"] if enabled else 0)
 
 
 def _profiles():
-    rows = []
-    lm_profile = None
-    chat_model = lmstudio.models().chat
-    if chat_model:
-        lm_profile = dict(id="lmstudio", provider="LM Studio", model=chat_model, label=chat_model,
-                          base_url=lmstudio.endpoint().geturl(), input_per_million=0, output_per_million=0)
-        rows.append(lm_profile)
-    ollama = os.getenv("CALDER_OLLAMA_MODEL", "").strip()
+    from .operations import current_owner
+    saved = getattr(current_owner(), "model_preferences", {})
+    chats = lmstudio.chat_profiles()
+    rows = [dict(item, provider="LM Studio", base_url=lmstudio.endpoint().geturl(),
+                 label="Server primary" if item["id"] == "lmstudio" and len(chats)>1 else item["model"],
+                 input_per_million=0, output_per_million=0) for item in chats]
+    ollama = (storage._get("CALDER_OLLAMA_MODEL") or "").strip()
     if ollama:
         rows.append(dict(id="ollama", provider="Ollama", model=ollama, label=ollama,
                          base_url="http://127.0.0.1:11434/v1", input_per_million=0, output_per_million=0))
     profiles = {}
     try:
-        extra = json.loads(os.environ.get("CALDER_PROVIDERS_JSON") or "[]")
+        extra = json.loads(storage._get("CALDER_PROVIDERS_JSON") or "[]")
         if not isinstance(extra, list):
             raise ValueError()
-        for row in rows + extra:
+        for index, row in enumerate([*rows, *_cerebras(), *extra]):
             if not isinstance(row, dict) or set(row) - _FIELDS:
                 raise ValueError()
             if any(not isinstance(row[k], str) or not row[k].strip() or len(row[k]) > 512
@@ -76,11 +228,18 @@ def _profiles():
             key = row["id"]
             if key in profiles or not re.fullmatch(r"[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,79}", key):
                 raise ValueError()
-            # The built-in connection has a fixed API path and validated IP policy.
-            if row is lm_profile:
+            studio = index < len(chats)
+            if studio:
                 endpoint, local = urlsplit(row["base_url"]), lmstudio.current().local
             else:
-                endpoint, local = _endpoint(row["base_url"])
+                if _studio_id(key) or key.startswith("manual-"):
+                    raise ValueError()
+                endpoint, local = endpoints.endpoint(row["base_url"], row.get("url_mode", "base"))
+                if endpoint.scheme != "https" and (not local or endpoint.hostname == "host.docker.internal"):
+                    raise ValueError()
+                model_profiles.auth_fields(row)
+                if row.get("output_mode", "schema") not in ("schema", "json", "prompt"):
+                    raise ValueError()
             if row.get("key_env") and not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", row["key_env"]):
                 raise ValueError()
             for price in _PRICES:
@@ -88,30 +247,86 @@ def _profiles():
                 if value is not None and (type(value) not in (int, float) or
                                           not math.isfinite(value) or not 0 <= value <= 1e9):
                     raise ValueError()
-            profiles[key] = dict(row, endpoint=endpoint, local=local)
-            # Derived only for the built-in connection. Never accept this flag
-            # in custom profile JSON or promote a network model to local.
-            if row is lm_profile and lmstudio.trusted_lan():
+            levels = row.get("reasoning_options", [])
+            if (not isinstance(levels, list) or any(v not in _EFFORTS for v in levels)
+                    or type(row.get("reasoning_default", False)) is not bool
+                    or type(row.get("stream_usage", True)) is not bool
+                    or row.get("max_tokens_field", "max_tokens") not in ("max_tokens", "max_completion_tokens")):
+                raise ValueError()
+            defaults = _checked({k:row[k] for k in _DEFAULTS if k in row}, levels)
+            config = {**defaults, **saved.get(_identity(row), {})}
+            profiles[key] = dict(row, endpoint=endpoint, local=local, policy=config)
+            # A new server version can withdraw an effort option. Keep the
+            # settings page accessible so the owner can choose a supported one.
+            if levels and config["reasoning_effort"] not in ("default", *levels):
+                profiles[key]["policy_error"] = "Select a supported reasoning effort in Settings."
+            if studio and lmstudio.trusted_lan():
                 profiles[key]["trusted_lan"] = True
+            if studio and key == lmstudio.primary_id():
+                profiles[key]["primary"] = True
     except (TypeError, ValueError, KeyError, OverflowError, RecursionError):
-        raise ValueError("Invalid model profile. Check CALDER_PROVIDERS_JSON and model names.") from None
+        raise ValueError("Invalid model profile. Check CALDER_PROVIDERS_JSON, Cerebras rates and model settings.") from None
+    for key, definition in getattr(current_owner(), "manual_profiles", {}).items():
+        endpoint, local = endpoints.endpoint(definition["base_url"], definition.get("url_mode", "base"))
+        row = dict(definition, id=key, endpoint=endpoint, local=local)
+        row["policy"] = _checked(saved.get(_identity(row), {}), [])
+        profiles[key] = row
     return profiles
 
 
+def _selected(key):
+    if not isinstance(key, str):
+        return None
+    rows = _profiles()
+    primary = rows.get("lmstudio")
+    if key not in rows and primary and key == lmstudio.instance_id(primary["model"]):
+        return dict(primary, id=key, label=primary["model"])
+    return rows.get(key)
+
+
+def _public(profile):
+    item = {k: profile.get(k) for k in _PUBLIC}
+    if profile["id"] == "lmstudio":
+        item["instance_id"] = lmstudio.instance_id(profile["model"])
+    for field in ("policy", "policy_error", "trusted_lan", "primary", "reasoning_default", "reasoning_options"):
+        if field in profile:
+            item[field] = profile[field]
+    return item
+
+
+def resolve(key):
+    row = _selected(key)
+    return _public(row) if row else None
+
+
+def writer_signature(key):
+    """Allow sampling variants while preventing a duplicate alias from voting twice."""
+    row = _selected(key)
+    if not row:
+        raise ValueError("Choose an available participant model.")
+    cfg = row["policy"]
+    fields = (*sorted(_RANGES), "reasoning_effort", "reasoning_tokens", "omit_temperature", "writer_mode")
+    target = endpoints.destination(row["base_url"], row.get("url_mode", "base"))
+    return (target, row["model"], *(cfg[k] for k in fields))
+
+
+def policy(profile):
+    return dict((_selected(profile) or {}).get("policy", _DEFAULTS))
+
+
+def default_local():
+    local = [row for row in catalog() if row["local"]]
+    return next((row["id"] for row in local if row.get("primary")), local[0]["id"] if len(local)==1 else "")
+
+
 def catalog():
-    """Expose model metadata and chat confirmation policy without addresses or keys."""
-    result = []
-    for profile in _profiles().values():
-        item = {k: profile.get(k) for k in _PUBLIC}
-        if profile.get("trusted_lan"):
-            item["trusted_lan"] = True
-        result.append(item)
-    return result
+    return [_public(row) for row in _profiles().values()]
 
 
 def revision():
     """Bind the browser's choices to the actual destinations and rates, never to API keys."""
-    rows = [{k: p[k] for k in _FIELDS if k in p} for p in _profiles().values()]
+    rows = [{k: p[k] for k in _FIELDS | {"policy", "credential"} if k in p} for p in _profiles().values()]
+    rows.append(dict(discover=lmstudio.discovery()))
     if not lmstudio.current().local:
         rows.append(dict(destination=lmstudio.endpoint().geturl(), embedding=lmstudio.models().embedding))
     return sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()
@@ -193,7 +408,7 @@ class _Visible:
         return visible
 
 
-def _packets(response):
+def _packets(response, max_tokens):
     """Read server-sent events incrementally, including the final usage-only packet."""
     if response.getheader("Content-Type", "").split(";", 1)[0].strip().lower() != "text/event-stream":
         raw = response.read(_LIMIT + 1)
@@ -201,12 +416,18 @@ def _packets(response):
             raise ValueError()
         yield json.loads(raw)
         return
-    left, data, finished = _LIMIT, [], False
+    # SSE repeats the model, identifiers and metadata on every token. Limit
+    # individual events separately so a long, valid stream can still finish.
+    left, data, finished = _LIMIT + min(max_tokens, 163840) * 512, [], False
+    event_bytes = 0
     while True:
-        line = response.readline(left + 1)
+        line = response.readline(min(_LIMIT, left) + 1)
         left -= len(line)
-        if left < 0:
+        event_bytes += len(line)
+        if left < 0 or event_bytes > _LIMIT:
             raise ValueError()
+        if not line.strip():
+            event_bytes = 0
         if line.startswith(b"data:"):
             data.append(line[5:].strip())
         elif not line.strip() and data:
@@ -223,7 +444,7 @@ def _packets(response):
             return
 
 
-def _completion(response, profile, key, on_event):
+def _completion(response, profile, key, on_event, max_tokens):
     visible = _Visible(key)
     parts, calls, filters, usage = [], {}, {}, {}
     finish = None
@@ -237,7 +458,7 @@ def _completion(response, profile, key, on_event):
             parts.append(value)
             send("delta", text=value)
 
-    for packet in _packets(response):
+    for packet in _packets(response, max_tokens):
         if "error" in packet:
             raise ValueError()
         counts = packet.get("usage")
@@ -297,15 +518,28 @@ def chat(profile, messages, *, tools=None, response_format=None, on_event=None,
     """Apply the request policy on every model path, including nested specialist calls."""
     from . import operations, telemetry
     from .supervisor import current_budget
-    selected = _profiles().get(profile) if isinstance(profile, str) else None
+    selected = _selected(profile)
     if not selected:
         raise ValueError("Select an available model profile.")
+    if selected.get("policy_error"):
+        raise ValueError(selected["policy_error"])
     if max_tokens is None:
-        max_tokens = completion_limit(profile, 640)
+        max_tokens = _token_limit(selected, 640)
+    config = selected["policy"]
+    if config["omit_temperature"]:
+        temperature = None
+    elif config["temperature"] is not None:
+        temperature = config["temperature"]
+    if tools and tool_choice is None and config["tool_choice"] == "required":
+        tool_choice = "required"
+    original = response_format
+    messages, response_format = output_formats.prepare(selected.get("output_mode", "schema"), messages, response_format)
     budget = current_budget.get()
     options = {k:v for k,v in dict(tools=tools, response_format=response_format,
                                    temperature=temperature, tool_choice=tool_choice).items() if v is not None}
     if budget:
+        if original and original is not response_format and original.get("type") == "json_schema":
+            options["schema_name"] = original["json_schema"].get("name")
         ticket = budget.reserve(selected, messages, options, max_tokens)
     response = None
     try:
@@ -314,7 +548,7 @@ def chat(profile, messages, *, tools=None, response_format=None, on_event=None,
                 telemetry.event(event)
                 if on_event:
                     on_event(event)
-            response = _send(profile, messages, tools, response_format, forward, trace, max_tokens,
+            response = _send(selected, messages, tools, response_format, forward, trace, max_tokens,
                              tool_choice, temperature, budget)
         return response
     finally:
@@ -322,16 +556,27 @@ def chat(profile, messages, *, tools=None, response_format=None, on_event=None,
             budget.finish(ticket, response)
 
 
-def _send(profile, messages, tools, response_format, on_event, trace, max_tokens,
+def _send(selected, messages, tools, response_format, on_event, trace, max_tokens,
           tool_choice, temperature, budget):
-    selected = _profiles().get(profile) if isinstance(profile, str) else None
-    if not selected:
-        raise ValueError("Select an available model profile.")
-    key = os.environ.get(selected["key_env"], "") if selected.get("key_env") else ""
-    if selected.get("key_env") and not key:
-        raise ValueError("The server is missing the selected provider's API key.")
-    body = dict(model=selected["model"], messages=messages, temperature=temperature, max_tokens=max_tokens,
-                stream=True, stream_options={"include_usage": True})
+    # Use the same destination and policy that were used for format selection and budgeting.
+    key, auth = model_profiles.authorization(selected)
+    config = selected["policy"]
+    body = dict(model=selected["model"], messages=messages, stream=config["stream"])
+    if temperature is not None:
+        body["temperature"] = temperature
+    for field in _RANGES.keys() - {"temperature", "max_tokens"}:
+        if config[field] is not None:
+            body[field] = config[field]
+    body[selected.get("max_tokens_field", "max_tokens")] = max_tokens
+    if config["stream"] and selected.get("stream_usage", True):
+        body["stream_options"] = {"include_usage": True}
+    if config["reasoning_effort"] != "default":
+        effort = config["reasoning_effort"]
+        # LM Studio discovery reports a binary "on" option. Its Chat
+        # Completions endpoint accepts a positive effort level instead.
+        body["reasoning_effort"] = "medium" if _studio_id(selected["id"]) and effort == "on" else effort
+    if tools and config["parallel_tools"] != "auto":
+        body["parallel_tool_calls"] = config["parallel_tools"] == "parallel"
     for name, value in (("tools", tools), ("response_format", response_format), ("tool_choice", tool_choice)):
         if value is not None:
             body[name] = value
@@ -344,14 +589,15 @@ def _send(profile, messages, tools, response_format, on_event, trace, max_tokens
             raise ValueError()
         if trace is not None:
             trace.setdefault("inputs", {})["request"] = deepcopy(body)
-        headers = {"Content-Type": "application/json", "Accept": "text/event-stream, application/json"}
-        if key:
-            headers["Authorization"] = "Bearer " + key
-        conn.request("POST", endpoint.path.rstrip("/") + "/chat/completions", raw.encode(), headers)
+        accept = "text/event-stream, application/json" if config["stream"] else "application/json"
+        headers = {"Content-Type": "application/json", "Accept": accept}
+        headers.update(auth)
+        target = endpoints.request_target(endpoint, selected.get("url_mode", "base"))
+        conn.request("POST", target, raw.encode(), headers)
         response = conn.getresponse()
         if response.status != 200:
-            raise ValueError()
-        result, finish = _completion(response, selected, key, on_event)
+            raise ProviderRejected(response.status)
+        result, finish = _completion(response, selected, key, on_event, max_tokens)
         if trace is not None:
             out = trace.setdefault("outputs", {})
             out.update(deepcopy(result))
@@ -360,7 +606,7 @@ def _send(profile, messages, tools, response_format, on_event, trace, max_tokens
         if finish == "length":
             raise CompletionLimit()
         return result
-    except CompletionLimit:
+    except (CompletionLimit, ProviderRejected):
         raise
     except (HTTPException, OSError, TypeError, ValueError, LookupError, AttributeError, OverflowError, RecursionError):
         raise ValueError("Model request failed. Check the selected server, model and response format.") from None

@@ -211,7 +211,7 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual([event["role"] for event in deltas], ["chain", "chain"])
 
     @patch.dict(os.environ, CALDER_MODEL="local-model", CALDER_PROVIDERS_JSON="[]")
-    @patch("calder.lmstudio.reasoning_enabled", return_value=True)
+    @patch("calder.lmstudio.chat_profiles", return_value=[dict(id="lmstudio", model="local-model", reasoning_default=True, reasoning_options=[])])
     @patch("calder.providers.chat")
     def test_reasoning_writer_receives_policy_context_and_returns_cited_rules(self, chat, _):
         from revenueguard.product import DOCS
@@ -261,9 +261,10 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual("".join(e["text"] for e in events if e["type"]=="delta"), content)
         self.assertNotIn("excluded", json.dumps([events,run]))
 
-    @patch("calder.providers.catalog", return_value=[dict(id="second",local=False,model="writer")])
+    @patch.dict(os.environ, CALDER_MODEL="", CALDER_OLLAMA_MODEL="", CALDER_PROVIDERS_JSON=json.dumps([
+        dict(id="second",label="Writer",provider="Test",base_url="https://example.invalid/v1",model="writer")]))
     @patch("calder.providers.chat")
-    def test_profile_must_be_explicit_for_remote_inference(self, chat, catalog):
+    def test_profile_must_be_explicit_for_remote_inference(self, chat):
         for profile in ("", "unknown", "https://arbitrary.invalid/", 12, []):
             with self.subTest(profile=profile), self.assertRaises(ValueError):
                 investigate("atlas", "Harbor", self.case, dict(model=True, profile=profile))

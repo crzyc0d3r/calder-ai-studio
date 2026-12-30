@@ -82,6 +82,24 @@ class DesignerWorkflowTests(DesignerFixture):
         self.assertEqual({(m["recipient"], m["sender"]) for m in result["messages"] if m["kind"] == "handoff"}, edges)
         self.assertEqual(self.call("load", id=result["id"]), json.loads(json.dumps(result)))
 
+    def test_graph_only_workflow_uses_selected_retrieval_models_for_seeds(self):
+        spec = deepcopy(supervisor.DEFAULT)
+        spec["evidence"].update(hyde=True, neural=True, cross_encoder=True)
+        spec["nodes"] = [n for n in spec["nodes"] if n["kind"] not in ("search", "record", "recall")]
+        for node in spec["nodes"]:
+            if node["kind"] == "reconcile":
+                node["after"] = ["links"]
+        caps = dict(neural="fixture", cross_encoder="nomic-pairs", hyde="writer")
+        with patch("calder.neural.hypothesis", return_value="Lumiere projector count") as hint, \
+             patch("calder.evidence.capabilities", return_value=caps), \
+             patch("calder.evidence.embed", side_effect=lambda texts: [[1., 0.] for _ in texts]):
+            result = self.execute(spec)
+        hint.assert_called_once()
+        graph = result["outputs"]["links"]
+        self.assertEqual(graph["trace"]["channels"], ["hybrid", "fixture", "nomic-pairs", "graph"])
+        self.assertEqual(graph["trace"]["hypothetical"], "Lumiere projector count")
+        self.assertIn("DEPOT", [hit["id"] for hit in graph["hits"]])
+
     def test_minimal_custom_graph_orders_by_dependencies_and_excludes_case_facts(self):
         spec = deepcopy(supervisor.DEFAULT)
         spec["nodes"] = [n for n in reversed(spec["nodes"]) if n["kind"] not in ("recall", "record", "graph")]
@@ -373,6 +391,96 @@ class DesignerModelTests(DesignerFixture):
         self.reject = 0
         self.bad_number = False
 
+    def test_parallel_panel_with_cerebras_and_local_writer(self):
+        from threading import Barrier
+        os.environ.update(CALDER_CEREBRAS_MODELS="fixture-cloud",CEREBRAS_API_KEY="fake-secret",
+                          CALDER_CEREBRAS_INPUT_PER_MILLION="2",CALDER_CEREBRAS_OUTPUT_PER_MILLION="3")
+        remote=next(p["id"] for p in providers.catalog() if p["provider"]=="Cerebras")
+        panel=["test",remote]
+        spec=dict(models=dict(writer="test"),reasoning=dict(strategy="debate",participants=panel,critic=remote))
+        self.call("save",spec=spec)
+        version=self.call("index")["versions"][0]
+        self.assertEqual(supervisor.profile_ids(version["spec"]),set(panel))
+        barrier=Barrier(2,timeout=4)
+        def cloud():
+            request=json.loads(self.remote.return_value.request.call_args.args[2])
+            self.assertEqual(request["model"],"fixture-cloud")
+            if request["response_format"]["json_schema"]["name"]=="critique":
+                return Completion(dict(feedback="Keep the exact count."))
+            records=json.loads(request["messages"][-1]["content"])["records"]
+            ref=next(d["ref"] for d in records if FACT in d["text"])
+            barrier.wait()
+            return Completion(dict(claims=[dict(text=FACT,citations=[ref])]))
+        def local():
+            if not self.requests:
+                barrier.wait()
+            return self.respond()
+        self.client.getresponse.side_effect=local
+        self.remote.return_value.getresponse.side_effect=cloud
+        with self.assertRaisesRegex(ValueError,"Confirm remote"):
+            self.execute(version["spec"])
+        self.remote.assert_not_called()
+        self.local.assert_not_called()
+        reply=self.execute(version["spec"],allow_remote=True)
+        self.assertEqual(reply["status"],"answered",reply["error"])
+        self.assertEqual(reply["usage"]["calls"],4)
+        self.assertCountEqual([c["profile"] for c in reply["calls"]],panel*2)
+        self.assertIn("Keep the exact count.",self.requests[-1]["messages"][-1]["content"])
+        self.assertNotIn("fake-secret",json.dumps(reply))
+        self.assertEqual(len(reply["outputs"]["draft"]["proposals"]),2)
+        self.requests.clear()
+        spec["reasoning"]=dict(strategy="consensus",participants=panel)
+        consensus=self.execute(spec,allow_remote=True)
+        self.assertEqual(consensus["status"],"answered",consensus["error"])
+        agreed=consensus["outputs"]["draft"]["agreed_refs"]
+        self.assertEqual([consensus["sources"][i-1]["id"] for i in agreed],["DEPOT"])
+        self.assertEqual(consensus["usage"]["calls"],3)
+        self.requests.clear()
+        def abstain():
+            barrier.wait()
+            return Completion(dict(claims=None))
+        self.remote.return_value.getresponse.side_effect=abstain
+        tie=self.execute(spec,allow_remote=True)
+        self.assertEqual(tie["status"],"abstained",tie["error"])
+        self.assertEqual(tie["usage"]["calls"],2)
+        self.assertEqual(tie["cited"],[])
+
+    def test_strategy_constraints_and_call_budget(self):
+        for mode in (dict(strategy="guess"),dict(strategy="consensus",participants=["test","test"]),
+                     dict(strategy="route"),dict(strategy="direct",critic="test"),dict(strategy="plan")):
+            with self.assertRaises(ValueError):
+                supervisor.validate(dict(models=dict(writer="test"),reasoning=mode))
+        planned=self.execute(dict(models=self.models,reasoning=dict(strategy="plan")))
+        self.assertEqual(planned["status"],"answered",planned["error"])
+        self.assertIn("cover_each_lookup",self.requests[1]["messages"][-1]["content"])
+        mode=dict(strategy="reflect")
+        limited=self.execute(dict(models=dict(writer="test"),reasoning=mode,limits=dict(calls=1)))
+        self.assertEqual(limited["status"],"stopped")
+        self.assertEqual(limited["usage"]["calls"],1)
+        def reflect():
+            request=json.loads(self.client.request.call_args.args[2])
+            if request["response_format"]["json_schema"]["name"]=="critique":
+                return Completion(dict(feedback="Use the cited source."))
+            if "revision_request" not in request["messages"][-1]["content"]:
+                return Completion(dict(claims=None))
+            return self.respond()
+        self.client.getresponse.side_effect=reflect
+        revised=self.execute(dict(models=dict(writer="test"),reasoning=mode))
+        self.assertEqual(revised["status"],"answered",revised["error"])
+        self.assertEqual(revised["usage"]["calls"],3)
+
+    def test_routing_uses_profile_rates_and_measured_project_latency(self):
+        other=dict(PROFILE,id="cheap",model="small",input_per_million=1,output_per_million=1,reasoning_default=True)
+        os.environ["CALDER_PROVIDERS_JSON"]=json.dumps([PROFILE,other])
+        mode=dict(strategy="route",participants=["cheap"],route="cost")
+        spec=dict(models=dict(writer="test"),reasoning=mode)
+        for rule in ("cost","latency","reasoning","complexity"):
+            mode["route"]=rule
+            reply=self.execute(spec)
+            self.assertEqual(reply["status"],"answered",reply["error"])
+            self.assertEqual([c["profile"] for c in reply["calls"]],["cheap"])
+        self.assertEqual(supervisor._route("Explain why the order changed",spec,{})[0],"test")
+
     def respond(self):
         body = json.loads(self.client.request.call_args.args[2])
         self.requests.append(body)
@@ -454,7 +562,7 @@ class DesignerModelTests(DesignerFixture):
         profile = dict(PROFILE, base_url="https://example.invalid/v1")
         del profile["input_per_million"]
         os.environ["CALDER_PROVIDERS_JSON"] = json.dumps([profile])
-        stopped = self.execute(dict(models=self.models))
+        stopped = self.execute(dict(models=self.models),allow_remote=True)
         self.assertEqual(stopped["status"], "stopped")
         self.assertIn("provider rates", stopped["error"])
         self.local.assert_not_called()

@@ -2,7 +2,7 @@
 import json
 from time import perf_counter_ns
 
-from . import evidence, operations, providers, supervisor, teams
+from . import evidence, lmstudio, operations, providers, supervisor, teams
 from .judging import judge
 from .runtime import configuration
 
@@ -25,14 +25,17 @@ def _resolve(db, owner, project, row):
     if kind == "designer":
         root, _ = supervisor.validate(json.loads(raw))
         items = {}
-        profiles = {p for p in root["models"].values() if p}
-        if root["evidence"]["hyde"]:
-            profiles.add("lmstudio")
+        profiles = supervisor.profile_ids(root)
+        primary = lmstudio.primary_id() if root["evidence"]["hyde"] else ""
+        if primary:
+            profiles.add(primary)
         enabled = [k for k in ("hyde", "neural", "cross_encoder") if root["evidence"][k]]
         if enabled:
             caps = evidence.capabilities()
             if any(not caps[k] for k in enabled):
                 unavailable = "Enable the local retrieval models saved in this graph."
+            if "hyde" in enabled and not primary and lmstudio.chat_profiles():
+                unavailable = "Choose a primary chat model in Settings → Models to use HyDE."
     else:
         if kind == "agent":
             root = teams.flow(dict(name=name, nodes=[dict(id="answer", kind="agent", ref=uid, yes="end")]))
@@ -51,7 +54,7 @@ def _resolve(db, owner, project, row):
         elif any("memory" in a["tools"] for a in agents):
             target["reason"] = "Frozen suites cannot use live memory."
     target["profiles"] = sorted(profiles)
-    if profiles and not profiles.issubset(p["id"] for p in providers.catalog()):
+    if any(providers.resolve(key) is None for key in profiles):
         unavailable = "A saved model is unavailable. Save a new version with an available profile."
     if unavailable:
         target["reason"] = target["live_reason"] = unavailable
@@ -76,6 +79,14 @@ def _capacity(agent):
     return min(10, sum(1 if k == "record" else agent["limit"] for k in agent["tools"]))
 
 
+def selected_profiles(target):
+    """Resolve saved bindings even when a remaining singleton uses its alias in the picker."""
+    profiles = [providers.resolve(key) for key in target["profiles"]]
+    if any(p is None for p in profiles):
+        raise ValueError("A saved model is unavailable. Save a new version with an available profile.")
+    return profiles
+
+
 def prepare(db, owner, project, snapshot, body):
     """Pin the complete graph, then start each question with empty execution state."""
     target, root, items = get_target(db, owner, project, body.get("target"))
@@ -88,7 +99,7 @@ def prepare(db, owner, project, snapshot, body):
     revision = providers.revision()
     if target["profiles"] and body.get("profile_revision") != revision:
         raise ValueError("Model profiles changed. Refresh your selection before evaluating.")
-    profiles = [p for p in providers.catalog() if p["id"] in target["profiles"]]
+    profiles = selected_profiles(target)
     if profiles or any(root.get("evidence", {}).get(k) for k in ("neural", "cross_encoder")):
         operations.require(owner, "model")
     if any(not p["local"] for p in profiles) and body.get("allow_remote") is not True:
@@ -99,7 +110,9 @@ def prepare(db, owner, project, snapshot, body):
     config = configuration(dict(model=bool(profiles)))
     config["profiles"] = target["profiles"]
     if target["kind"] == "designer":
-        config.update({key: root[key] for key in ("limit", "minimum", "hops", "evidence", "models")})
+        config.update({key: root[key] for key in ("limit", "minimum", "hops", "evidence", "models", "reasoning")})
+        from . import usage
+        config["latency"]=usage.route_latency(db,owner,project,root)
     else:
         config["limit"] = max(_capacity(s["spec"]) for s in items.values() if s["kind"] == "agent")
 
@@ -167,7 +180,7 @@ def _graph(frozen, spec, case, config, revision):
     if revision != providers.revision():
         raise ValueError("Model profiles changed. Refresh your selection before evaluating.")
     # No live notes, learned routes, prior checkpoints or feedback enter the benchmark.
-    working = dict(notes=[], patterns=[], preferred="")
+    working = dict(notes=[], patterns=[], preferred="", latency=config.get("latency",{}))
     run = supervisor.run(case["question"], frozen, spec, working)
     nodes = {n["id"]: n for n in spec["nodes"]}
     steps, observed = [], set()

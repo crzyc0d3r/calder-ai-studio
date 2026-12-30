@@ -4,11 +4,11 @@ import os
 import unittest
 from unittest.mock import patch
 
-from calder import experiments, lmstudio, local, neural, providers, operations, storage
+from calder import experiments, lmstudio, local, neural, providers, operations, storage, target_eval
 from calder.testing import workspace
 
 
-CHAT = {"type": "llm", "key": "gemma", "loaded_instances": [{"id": "writer"}]}
+CHAT = {"type": "llm", "key": "responder", "loaded_instances": [{"id": "writer"}]}
 REASONER = {"type": "llm", "key": "qwen", "loaded_instances": [{"id": "planner"}],
             "capabilities": {"reasoning": {"allowed_options": ["off", "low", "high"], "default": "high"}}}
 EMBED = {"type": "embedding", "key": "nomic", "loaded_instances": []}
@@ -21,16 +21,89 @@ class LMStudioTests(unittest.TestCase):
             "CALDER_MODEL": "", "CALDER_EMBED_MODEL": "", "CALDER_OLLAMA_MODEL": "",
             "CALDER_LM_STUDIO_DISCOVER": "1", "CALDER_LM_STUDIO_HOST": HOST,
             "CALDER_LM_STUDIO_SCHEME": "http", "CALDER_LM_STUDIO_NETWORK_EMBEDDINGS": "0",
-            "CALDER_LM_STUDIO_PORT": "3210", "CALDER_PROVIDERS_JSON": "[]",
+            "CALDER_LM_STUDIO_PORT": "3210", "CALDER_PROVIDERS_JSON": "[]", "CALDER_CEREBRAS_MODELS": "",
         }))
         self.enterContext(patch.dict(lmstudio._cache, clear=True))
         self.client = self.enterContext(patch("calder.lmstudio.HTTPConnection"))
+        self.enterContext(patch("calder.lmstudio.HTTPSConnection", self.client))
         self.response = self.client.return_value.getresponse.return_value
         self.response.status = 200
         self.set_models(CHAT, EMBED)
 
     def set_models(self, *rows):
         self.response.read.return_value = json.dumps({"models": rows}).encode()
+
+    def test_manual_mode_never_probes_and_keeps_only_server_pins(self):
+        owner = operations.Owner("alice", "example")
+        owner.model_discovery = False
+        with operations.bind(owner):
+            self.assertFalse(lmstudio.discovery())
+            self.assertFalse(lmstudio.public_settings(owner)["discover"])
+            self.assertEqual(lmstudio.models(), ("", ""))
+            self.assertEqual(providers.catalog(), [])
+            self.assertEqual(neural.capabilities()["hyde"], "")
+            os.environ.update(CALDER_MODEL="pinned-chat", CALDER_EMBED_MODEL="pinned-vectors")
+            self.assertEqual(lmstudio.models(), ("pinned-chat", "pinned-vectors"))
+            self.assertEqual(providers.catalog()[0]["model"], "pinned-chat")
+            os.environ["CALDER_LM_STUDIO_HOST"] = "192.168.1.5"
+            self.assertEqual(lmstudio.models(), ("pinned-chat", ""))
+            owner.lmstudio = lmstudio.connection("192.168.1.6", 1234, "https", True, "writer")
+            settings = lmstudio.public_settings(owner)
+            self.assertEqual(settings["host"], "192.168.1.6")
+            self.assertEqual(settings["chat_model"], "writer")
+            self.assertFalse(settings["discover"])
+            self.assertEqual(settings["chats"], [])
+            self.assertEqual(lmstudio.models(), ("", ""))
+            self.assertEqual(providers.catalog(), [])
+            providers.revision()
+        self.client.assert_not_called()
+
+    def test_discovery_preference_overrides_defaults_and_cached_models_per_owner(self):
+        os.environ["CALDER_LM_STUDIO_DISCOVER"] = "0"
+        alice, bob = (operations.Owner(name, "example") for name in ("alice", "bob"))
+        alice.lmstudio_models = None
+        self.assertFalse(lmstudio.discovery(alice))
+        alice.model_discovery = True
+        with operations.bind(alice):
+            self.assertTrue(lmstudio.discovery())
+            self.assertFalse(lmstudio.discovery(bob))
+            self.assertEqual(lmstudio.models(), ("writer", "nomic"))
+            self.assertIsNotNone(alice.lmstudio_models)
+            alice.model_discovery = False
+            self.assertEqual(lmstudio.models(), ("", ""))
+            self.assertEqual(lmstudio.primary_id(), "")
+        bob.lmstudio = lmstudio.connection(HOST, 3210)
+        bob.model_discovery = None
+        self.assertTrue(lmstudio.discovery(bob))
+        self.assertEqual(lmstudio.public_settings(bob)["chats"], ["writer"])
+        self.client.assert_called_once()
+
+    def test_explicit_probe_and_save_do_not_turn_discovery_back_on(self):
+        owner = operations.Owner("alice", self.enterContext(workspace()))
+        lmstudio.attach(owner)
+        with operations.bind(owner):
+            operations.handle(owner, dict(action="model_discovery_save", project="supplypilot",
+                                          discover=False, settings_revision=providers.settings_revision(owner)))
+            self.assertFalse(lmstudio.discovery())
+        self.client.reset_mock()
+        body = dict(project="supplypilot", host=HOST, port=3210, scheme="http", revision=0,
+                    chat_model="writer")
+        for action in ("lmstudio_test", "lmstudio_save"):
+            result = operations.handle(owner, dict(body, action=action))
+            self.assertEqual(result["chats"], ["writer"])
+            self.assertFalse(lmstudio.discovery(owner))
+        self.assertEqual(self.client.call_count, 2)
+        self.client.reset_mock()
+        owner = operations.Owner("alice", owner.database)
+        lmstudio.attach(owner)
+        with operations.bind(owner):
+            settings = lmstudio.public_settings(owner)
+            self.assertTrue(settings["overridden"])
+            self.assertFalse(settings["discover"])
+            self.assertEqual(settings["chat_model"], "writer")
+            self.assertEqual(lmstudio.chat_profiles(), [])
+            self.assertEqual(neural.capabilities()["neural"], "")
+        self.client.assert_not_called()
 
     def test_discovery_supplies_real_chat_and_embedding_paths(self):
         self.set_models(EMBED, {"type": "llm", "key": "other"}, CHAT)
@@ -60,17 +133,18 @@ class LMStudioTests(unittest.TestCase):
             self.assertEqual((method, path, json.loads(body)["model"]), ("POST", "/v1/embeddings", "nomic"))
 
     def test_explicit_ids_override_discovery_and_target_changes_revision(self):
-        os.environ.update(CALDER_MODEL="chosen", CALDER_EMBED_MODEL="vectors")
+        os.environ.update(CALDER_MODEL="chosen", CALDER_EMBED_MODEL="vectors", CALDER_LM_STUDIO_DISCOVER="0")
         self.assertEqual(lmstudio.models(), ("chosen", "vectors"))
-        self.assertFalse(lmstudio.reasoning_enabled())
+        self.assertFalse(lmstudio.chat_profiles()[0]["reasoning_default"])
         first = providers.revision()
         os.environ["CALDER_LM_STUDIO_PORT"] = "1234"
         self.assertNotEqual(providers.revision(), first)
         self.client.assert_not_called()
+        os.environ["CALDER_LM_STUDIO_DISCOVER"] = "1"
         del os.environ["CALDER_EMBED_MODEL"]
         self.set_models(REASONER, EMBED)
         self.assertEqual(lmstudio.models(), ("chosen", "nomic"))
-        self.assertFalse(lmstudio.reasoning_enabled())
+        self.assertFalse(lmstudio.chat_profiles()[0]["reasoning_default"])
 
     def test_loaded_chat_switches_between_requests_without_changing_inflight_runs(self):
         original, fresh = (operations.Owner("alice", "example", role="operator") for _ in range(2))
@@ -79,19 +153,19 @@ class LMStudioTests(unittest.TestCase):
         with patch("calder.lmstudio.monotonic", return_value=1), operations.bind(original):
             before = providers.revision()
             self.assertEqual(lmstudio.models(), ("writer", "nomic"))
-            self.assertFalse(lmstudio.reasoning_enabled())
+            self.assertFalse(lmstudio.chat_profiles()[0]["reasoning_default"])
         self.set_models(dict(CHAT, loaded_instances=[]), REASONER, dict(EMBED, key="different"))
         with patch("calder.lmstudio.monotonic", return_value=10):
             self.assertEqual(lmstudio.models().chat, "writer")
             self.assertEqual(self.client.call_count, 1)
         lmstudio.attach(fresh)
         with patch("calder.lmstudio.monotonic", return_value=11), operations.bind(fresh):
-            self.assertTrue(lmstudio.reasoning_enabled())
+            self.assertTrue(lmstudio.chat_profiles()[0]["reasoning_default"])
             self.assertEqual(lmstudio.models(), ("planner", "nomic"))
             self.assertNotEqual(providers.revision(), before)
         with operations.bind(original):
             self.assertEqual(lmstudio.models().chat, "writer")
-            self.assertFalse(lmstudio.reasoning_enabled())
+            self.assertFalse(lmstudio.chat_profiles()[0]["reasoning_default"])
             self.assertEqual(providers.revision(), before)
         self.assertEqual(self.client.call_count, 2)
 
@@ -101,11 +175,152 @@ class LMStudioTests(unittest.TestCase):
             self.set_models(dict(CHAT, capabilities={"reasoning": {"default": default}}), EMBED)
             with patch("calder.lmstudio.monotonic", return_value=now):
                 self.assertEqual(lmstudio.models(), ("writer", ""))
-                self.assertIs(lmstudio.reasoning_enabled(), enabled)
+                self.assertIs(lmstudio.chat_profiles()[0]["reasoning_default"], enabled)
         self.set_models(CHAT, REASONER, EMBED)
         with patch("calder.lmstudio.monotonic", return_value=31):
             self.assertEqual(lmstudio.models(), ("", ""))
-            self.assertFalse(lmstudio.reasoning_enabled())
+            self.assertEqual(lmstudio.primary_id(), "")
+            self.assertEqual({p["model"]: p["reasoning_default"] for p in lmstudio.chat_profiles()},
+                             {"writer": False, "planner": True})
+
+    def test_multiple_loaded_instances_keep_stable_ids_and_individual_capabilities(self):
+        wide = "group/model name/" + "a" * 200
+        multi = dict(REASONER, loaded_instances=[
+            {"id":"planner"},
+            {"id":wide, "capabilities":{"reasoning":{
+                "allowed_options":["on", "off", "unsupported", None, {}, "on"], "default":"off"}}},
+            {"id":""}, {"id":"bad\nname"}, {"id":"x"*513}, None,
+        ])
+        self.set_models(CHAT, multi, EMBED)
+        with patch("calder.lmstudio.monotonic", return_value=1):
+            rows = lmstudio.chat_profiles()
+            by_model = {p["model"]:p for p in rows}
+            self.assertEqual(set(by_model), {"writer", "planner", wide})
+            self.assertEqual(len({p["id"] for p in rows}), 3)
+            self.assertEqual(by_model["planner"]["reasoning_options"], ["none","low","high"])
+            self.assertTrue(by_model["planner"]["reasoning_default"])
+            self.assertEqual(by_model[wide]["reasoning_options"], ["none","on"])
+            self.assertFalse(by_model[wide]["reasoning_default"])
+            self.assertEqual(by_model["writer"]["reasoning_options"], [])
+            for profile in rows:
+                self.assertRegex(profile["id"], r"^lmstudio-[0-9a-f]{16,64}$")
+            before = providers.revision()
+            self.assertEqual(lmstudio.models(), ("", "nomic"))
+            self.assertEqual(neural.capabilities()["hyde"], "")
+            with patch("calder.providers.chat") as chat, self.assertRaisesRegex(ValueError,"HyDE"):
+                neural.hypothesis("Search?", None)
+            chat.assert_not_called()
+        self.set_models(EMBED, dict(multi, loaded_instances=multi["loaded_instances"][::-1]), CHAT)
+        with patch("calder.lmstudio.monotonic", return_value=12):
+            self.assertEqual(lmstudio.chat_profiles(), rows)
+            self.assertEqual(providers.revision(), before)
+
+    def test_explicit_primary_keeps_alternative_profiles_and_routes_hyde(self):
+        os.environ.update(CALDER_MODEL="planner", CALDER_EMBED_MODEL="vectors")
+        self.set_models(REASONER, CHAT, EMBED)
+        profiles = lmstudio.chat_profiles()
+        self.assertEqual(profiles[0]["id"], "lmstudio")
+        self.assertEqual(profiles[0]["model"], "planner")
+        self.assertTrue(profiles[0]["reasoning_default"])
+        primary = lmstudio.instance_id("planner")
+        self.assertEqual(lmstudio.primary_id(), primary)
+        self.assertEqual({p["id"] for p in profiles[1:]}, {primary, lmstudio.instance_id("writer")})
+        self.assertEqual(lmstudio.models(), ("planner","vectors"))
+        with patch("calder.providers.chat", return_value={"content":"Example."}) as chat:
+            self.assertEqual(neural.hypothesis("Search?", None), "Example.")
+            self.assertEqual(chat.call_args.args[0], primary)
+        before = providers.revision()
+        os.environ["CALDER_MODEL"] = "writer"
+        self.assertEqual(lmstudio.primary_id(), lmstudio.instance_id("writer"))
+        self.assertNotEqual(providers.revision(), before)
+        self.assertEqual(self.client.call_count, 1)
+
+    def test_saved_graph_lists_the_hyde_primary_and_the_distinct_writer(self):
+        self.set_models(CHAT, REASONER)
+        writer = lmstudio.instance_id("writer")
+        spec = dict(models=dict(writer=writer), evidence=dict(advanced=True, hyde=True))
+        row = ("version", "designer", "Search", "created", json.dumps(spec))
+        blocked, _, _ = target_eval._resolve(None, None, "sample", row)
+        self.assertIn("primary chat model",blocked["reason"])
+        self.assertEqual(blocked["profiles"], [writer])
+        os.environ["CALDER_MODEL"] = "planner"
+        target, _, _ = target_eval._resolve(None, None, "sample", row)
+        self.assertEqual(target["reason"], "")
+        self.assertEqual(set(target["profiles"]), {writer, lmstudio.instance_id("planner")})
+
+    @patch("calder.providers.HTTPConnection")
+    def test_saved_instance_binding_survives_other_model_unloading(self, client):
+        os.environ["CALDER_LM_STUDIO_HOST"] = "192.168.1.5"
+        self.set_models(CHAT, REASONER)
+        reply = client.return_value.getresponse.return_value
+        reply.status = 200
+        reply.getheader.return_value = "application/json"
+        reply.read.return_value = b'{"choices":[{"message":{"content":"ok"},"finish_reason":"stop"}]}'
+        with patch("calder.lmstudio.monotonic", return_value=1):
+            profiles = providers.catalog()
+            self.assertEqual({p["model"] for p in profiles}, {"writer", "planner"})
+            self.assertTrue(all(p.get("trusted_lan") and not p["local"] for p in profiles))
+            self.assertNotIn("lmstudio", {p["id"] for p in profiles})
+            saved = {p["model"]: p["id"] for p in profiles}
+        self.set_models(CHAT)
+        with patch("calder.lmstudio.monotonic", return_value=12):
+            self.assertEqual(lmstudio.primary_id(), "lmstudio")
+            spec = dict(models=dict(writer=saved["writer"]))
+            target, _, _ = target_eval._resolve(None,None,"sample",
+                                                ("version","designer","Search","created",json.dumps(spec)))
+            self.assertEqual(target["reason"], "")
+            self.assertFalse(target_eval.selected_profiles(target)[0]["local"])
+            with self.assertRaisesRegex(ValueError, "Confirm the remote"):
+                experiments._methods({}, dict(chain=True, chain_profile=saved["writer"]))
+            result = providers.chat(saved["writer"], [{"role":"user", "content":"test"}])
+            self.assertEqual(result["model"], "writer")
+            self.assertEqual(json.loads(client.return_value.request.call_args.args[2])["model"], "writer")
+            with self.assertRaises(ValueError):
+                providers.chat(saved["planner"], [])
+            self.assertEqual(client.return_value.request.call_count, 1)
+
+    def test_primary_is_validated_and_scoped_to_owner_and_request(self):
+        db = self.enterContext(workspace())
+        alice, bob = (operations.Owner(name, db) for name in ("alice", "bob"))
+        self.set_models(CHAT, REASONER)
+        body = dict(project="supplypilot", action="lmstudio_save", host=HOST, port=3210,
+                    scheme="http", revision=0)
+        for invalid in (True, None, "unknown", "writer ", "name"*130, "bad\nname"):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "primary chat"):
+                operations.handle(alice, dict(body, chat_model=invalid))
+        probe = operations.handle(alice, dict(body, action="lmstudio_test"))
+        self.assertEqual(probe["chats"], ["planner", "writer"])
+        self.assertEqual(probe["chat"], "")
+        lmstudio.attach(alice)
+        with operations.bind(alice):
+            before = providers.revision()
+            save = operations.handle(alice, dict(body, chat_model="planner"))
+            self.assertEqual(save["chats"], probe["chats"])
+            self.assertEqual(save["chat"], "planner")
+            self.assertEqual(lmstudio.primary_id(), "")
+        fresh = operations.resolve("alice", db)
+        lmstudio.attach(fresh)
+        with operations.bind(fresh):
+            settings = lmstudio.public_settings(fresh)
+            self.assertEqual(settings["chat_model"], "planner")
+            self.assertEqual(settings["primary_id"], lmstudio.instance_id("planner"))
+            self.assertEqual(lmstudio.models().chat, "planner")
+            with self.assertRaisesRegex(ValueError, "profiles changed"):
+                providers.check_selection({"config": {"model": True}, "profile_revision": before})
+        lmstudio.attach(bob)
+        with operations.bind(bob):
+            self.assertEqual(lmstudio.primary_id(), "")
+            self.assertEqual(lmstudio.public_settings(bob)["chat_model"], "")
+        # If an explicitly chosen model goes away, never switch to its neighbor.
+        self.set_models(CHAT)
+        with patch.dict(lmstudio._cache, clear=True), operations.bind(fresh):
+            lmstudio.attach(fresh)
+            self.assertEqual(lmstudio.models().chat, "")
+            self.assertEqual(lmstudio.primary_id(), "")
+            self.assertEqual([p["id"] for p in lmstudio.chat_profiles()], [lmstudio.instance_id("writer")])
+        operations.handle(fresh, dict(project="bidforge", action="lmstudio_reset", revision=1))
+        lmstudio.attach(fresh)
+        self.assertEqual(lmstudio.public_settings(fresh)["chat_model"], "")
 
     def test_unavailable_server_retries_missing_models_after_cooldown(self):
         with patch("calder.lmstudio.monotonic", return_value=1):
@@ -190,8 +405,39 @@ class LMStudioTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             providers.check_selection(dict(config=dict(model=True), profile_revision=before))
 
+    def test_private_retrieval_uses_discovered_models_and_native_reranker_setting(self):
+        os.environ.update(CALDER_LM_STUDIO_HOST="192.168.1.5", CALDER_RERANK_URL="")
+        os.environ.pop("CALDER_RERANK_MODEL", None)
+        self.enterContext(patch.dict(storage._ENV, CALDER_RERANK_MODEL="nomic-pairs"))
+        with patch("calder.providers.chat", return_value=dict(content="Search terms.")) as send:
+            self.assertEqual(neural.capabilities(), dict(neural="", hyde="", cross_encoder=""))
+            with self.assertRaisesRegex(ValueError, "network retrieval"):
+                neural.hypothesis("Test question?", None)
+            send.assert_not_called()
+            os.environ["CALDER_LM_STUDIO_NETWORK_EMBEDDINGS"] = "1"
+            self.assertEqual(neural.capabilities(), dict(neural="nomic", hyde="writer", cross_encoder="nomic-pairs"))
+            self.assertEqual(neural.hypothesis("Test question?", None), "Search terms.")
+            self.assertEqual(send.call_args.args[0], "lmstudio")
+            self.assertEqual(send.call_args.args[1][-1], dict(role="user",content="Test question?"))
+            os.environ["CALDER_LM_STUDIO_NETWORK_EMBEDDINGS"] = "0"
+            with self.assertRaisesRegex(ValueError, "network retrieval"):
+                neural.hypothesis("Second question?", None)
+            send.assert_called_once()
+
+    def test_embedding_permission_does_not_enable_hyde_on_untrusted_hosts(self):
+        os.environ.update(CALDER_LM_STUDIO_NETWORK_EMBEDDINGS="1", CALDER_LM_STUDIO_SCHEME="https",
+                          CALDER_MODEL="writer", CALDER_EMBED_MODEL="nomic", CALDER_LM_STUDIO_DISCOVER="0")
+        with patch("calder.providers.chat") as send:
+            for host in ("8.8.8.8", "100.64.1.2"):
+                os.environ["CALDER_LM_STUDIO_HOST"] = host
+                self.assertEqual(neural.capabilities()["hyde"], "")
+                with self.assertRaisesRegex(ValueError, "HyDE"):
+                    neural.hypothesis("Question?", None)
+            send.assert_not_called()
+        self.client.assert_not_called()
+
     def test_only_private_builtin_addresses_skip_repeated_chat_confirmation(self):
-        os.environ.update(CALDER_MODEL="writer", CALDER_LM_STUDIO_SCHEME="https")
+        os.environ.update(CALDER_MODEL="writer", CALDER_LM_STUDIO_SCHEME="https", CALDER_LM_STUDIO_DISCOVER="0")
         private = ["10.0.0.7", "172.16.0.4", "172.31.255.2", "192.168.1.5", "fc00::1", "fd10::2"]
         other = ["100.64.1.2", "8.8.8.8", "172.32.0.1", "2606:4700:4700::1111"]
         for host in private + other:
@@ -203,26 +449,35 @@ class LMStudioTests(unittest.TestCase):
 
     def test_custom_profile_cannot_claim_private_lm_studio_trust(self):
         os.environ.update(CALDER_LM_STUDIO_HOST="192.168.1.5", CALDER_LM_STUDIO_DISCOVER="0")
-        custom = dict(id="lmstudio", provider="LM Studio", model="writer", label="writer",
+        custom = dict(id="custom", provider="LM Studio", model="writer", label="writer",
                       base_url="https://192.168.1.5:3210/v1")
         os.environ["CALDER_PROVIDERS_JSON"] = json.dumps([custom])
         self.assertNotIn("trusted_lan", providers.catalog()[0])
+        self.assertNotIn("reasoning_effort", providers._profiles()["custom"])
+        for reserved in ("lmstudio", lmstudio.instance_id("writer")):
+            os.environ["CALDER_PROVIDERS_JSON"] = json.dumps([dict(custom, id=reserved)])
+            with self.assertRaisesRegex(ValueError, "Invalid model profile"):
+                providers.catalog()
         os.environ["CALDER_PROVIDERS_JSON"] = json.dumps([dict(custom, trusted_lan=True)])
         with self.assertRaisesRegex(ValueError, "Invalid model profile"):
             providers.catalog()
 
     def test_shared_server_trust_requires_a_saved_admin_connection(self):
         os.environ["CALDER_LM_STUDIO_HOST"] = "192.168.1.5"
+        os.environ["CALDER_LM_STUDIO_NETWORK_EMBEDDINGS"] = "1"
         owner = operations.Owner("alice", self.enterContext(workspace()), accounts=self.enterContext(workspace()))
         with operations.bind(owner):
             lmstudio.attach(owner)
             self.assertNotIn("trusted_lan", providers.catalog()[0])
+            self.assertEqual(neural.capabilities()["hyde"], "")
             operations.handle(owner, dict(project="supplypilot", action="lmstudio_save", host="192.168.1.5",
-                                          port=3210, scheme="http", revision=0, confirm_network=True))
+                                          port=3210, scheme="http", revision=0, confirm_network=True,
+                                          network_embeddings=True))
             lmstudio.attach(owner)
             profile, = providers.catalog()
             self.assertTrue(profile["trusted_lan"])
             self.assertFalse(profile["local"])
+            self.assertEqual(neural.capabilities()["hyde"], "writer")
 
     def test_private_chat_still_requires_explicit_remote_use(self):
         os.environ["CALDER_LM_STUDIO_HOST"] = "10.1.2.3"
@@ -273,7 +528,7 @@ class LMStudioTests(unittest.TestCase):
         with operations.bind(fresh):
             self.assertFalse(providers.catalog()[0]["local"])
             self.assertEqual(lmstudio.models().chat, "planner")
-            self.assertTrue(lmstudio.reasoning_enabled())
+            self.assertTrue(lmstudio.chat_profiles()[0]["reasoning_default"])
             self.assertEqual(lmstudio.endpoint().geturl(), "http://192.168.1.5:8787/v1")
             self.assertEqual(neural.capabilities()["neural"], "nomic")
         lmstudio.attach(bob)

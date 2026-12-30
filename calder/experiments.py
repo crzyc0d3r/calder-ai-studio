@@ -7,7 +7,8 @@ from statistics import mean
 from time import perf_counter_ns
 
 from .judging import judge
-from .local import complete, assignments, render_claims
+from .local import complete, assignments, render_claims, InvalidModelReply
+from .neural import RetrievalModelError
 from . import evidence, providers, usage
 from .runtime import Team, configuration, MODES, strip_refs
 
@@ -89,7 +90,7 @@ def _chain_one(snapshot,case,config):
         elapsed=round((perf_counter_ns()-started)/1e6,4)
         state=dict(method="chain",answer="",status="failed",hits=[],sources=[],
                    evidence=evidence.receipt([],[],[],config["evidence"],{}),
-                   error=str(exc) if isinstance(exc,providers.CompletionLimit) else
+                   error=str(exc) if isinstance(exc,(providers.CompletionLimit,providers.ProviderRejected,InvalidModelReply,RetrievalModelError)) else
                        "The chain could not finish a step. Inspect the trace and model settings.")
         steps=[dict(key=s["kind"],agent="Chain",title=s["name"],ms=s["ms"],
                     summary=s["status"],span_id=s["id"]) for s in spans]
@@ -213,12 +214,15 @@ def _methods(snapshot,body):
     if configs[0]["model"] or profile:
         # The chain writer can be the only role with a model assigned.
         chosen=assignments(configs[0].get("models",{})) if configs[0]["model"] else {}
-        catalog=providers.catalog()
-        if profile and not any(p["id"]==profile for p in catalog):
+        keys=dict.fromkeys((*chosen.values(),profile,*alternatives))
+        selected={key:providers.resolve(key) for key in keys if key}
+        if profile and selected[profile] is None:
             raise ValueError("Choose a configured chain writer.")
-        if chosen.get("writer") in alternatives or set(alternatives)-{p["id"] for p in catalog}:
+        if chosen.get("writer") in alternatives or any(selected[key] is None for key in alternatives):
             raise ValueError("Choose configured alternatives different from the original writer.")
-        active=[p for p in catalog if p["id"] in (*chosen.values(),profile,*alternatives)]
+        if any(p is None for p in selected.values()):
+            raise ValueError("Choose configured agent models.")
+        active=selected.values()
         remote=any(not p["local"] for p in active)
         if remote and body.get("allow_remote") is not True:
             raise ValueError("Confirm the remote model assignment before running this evaluation.")
@@ -289,6 +293,8 @@ def run_experiment(snapshot,cases,body,*,saved=None,on_event=None):
     done=0
     stopped=False
     for mode,config,evaluate in methods:
+        ids=dict.fromkeys([*config.get("profiles",[]),*config.get("models",{}).values(),config.get("profile")])
+        settings=[row for key in ids if key and (row:=providers.resolve(key))]
         details=[]
         first=len(calls)
         for row in rows:
@@ -303,7 +309,7 @@ def run_experiment(snapshot,cases,body,*,saved=None,on_event=None):
                 if keep is False and done<total:
                     stopped=True
                     break
-        results.append(dict(mode=mode,config=config,summary=summarize(details),rows=details,
+        results.append(dict(mode=mode,config=config,model_settings=settings,summary=summarize(details),rows=details,
                             usage=usage.report(calls[first:]),execution=_execution(details)))
         if stopped:
             break

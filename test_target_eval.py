@@ -165,6 +165,35 @@ class SavedTargetTests(unittest.TestCase):
         self.assertEqual(row["steps"][-1]["key"], "verify")
         self.assertEqual(row["steps"][0]["key"], "plan")
 
+    def test_saved_debate_preserves_model_policies_and_requires_remote_consent(self):
+        remote=dict(provider="Cloud",model="critic",label="Other",id="other",base_url="https://example.invalid/v1",
+                    input_per_million=1,output_per_million=2,reasoning_effort="low")
+        with patch.dict(os.environ,CALDER_MODEL="local",CALDER_PROVIDERS_JSON=json.dumps([remote])):
+            key=self.graph(models=dict(writer="lmstudio"),
+                           reasoning=dict(strategy="debate",participants=["lmstudio","other"],critic="other"))
+            revision=providers.revision()
+            with self.assertRaisesRegex(ValueError,"remote"):
+                self.evaluate(key,profile_revision=revision)
+            self.writer.assert_not_called()
+            def respond(selected,messages,*args):
+                self.assertIn(selected["id"], ("lmstudio", "other"))
+                self.assertEqual(selected["model"], "critic" if selected["id"] == "other" else "local")
+                self.assertNotIn("Never send this label",str(messages))
+                answer=dict(feedback="The two drafts agree.") if args[1]["json_schema"]["name"]=="critique" else (
+                    dict(claims=[dict(text=FACT,citations=[1])]))
+                return dict(content=json.dumps(answer),model=selected["model"],profile=selected["id"],
+                            usage=dict(total_tokens=8),cost_usd=0)
+            self.writer.side_effect=respond
+            result=self.evaluate(key,profile_revision=revision,allow_remote=True)
+            method=result["methods"][0]
+            self.assertTrue(method["rows"][0]["completed"],method["rows"][0])
+            self.assertEqual(method["config"]["reasoning"]["strategy"],"debate")
+            self.assertEqual(method["usage"]["calls"],4)
+            self.assertIn("critic",[r["role"] for r in method["usage"]["by_role"]])
+            profiles={p["id"]:p for p in method["model_settings"]}
+            self.assertEqual(profiles["other"]["policy"]["reasoning_effort"],"low")
+            self.assertEqual(profiles["lmstudio"]["policy"]["reasoning_effort"],"default")
+
     def test_designer_writer_uses_saved_assignment_and_preserves_usage(self):
         with patch.dict(os.environ, CALDER_MODEL="test-model"):
             key = self.graph(models=dict(writer="lmstudio"), prompt="Focus on dispatch dates.")

@@ -11,7 +11,7 @@ globalThis.CalderDesigner=(()=>{
     ${[['advanced','Split questions and compress matching passages'],['neural','Neural embeddings'],['cross_encoder',caps.cross_encoder==='nomic-pairs'?'Nomic joint pair scoring':'Cross-encoder reranking'],['hyde','HyDE query expansion']].map(([k,label])=>`<label style="display:flex;align-items:center;gap:8px;font-size:14px;margin:7px 0">
     <input style="width:auto" type="checkbox" data-ev="${k}" ${value[k]?'checked':''} ${k!=='advanced'&&!caps[k]?'disabled':''}>${label}${k!=='advanced'&&!caps[k]?' · unavailable':''}</label>`).join('')}
     <label>Evidence budget in characters <input type="number" min="256" max="8000" data-ev="budget" value="${Number(value.budget)||6400}"></label>
-    <p style="font-size:13px;margin-top:8px">Neural tools use the configured model server for advanced retrieval. HyDE generates a search hint only.</p></fieldset>`
+    <p style="font-size:13px;margin-top:8px">${!caps.neural||!caps.hyde?'Check the loaded models in Settings → Models. For a private LM Studio server, allow network retrieval. ':''}${!caps.cross_encoder&&caps.neural?'Configure a reranker or set CALDER_RERANK_MODEL=nomic-pairs for Nomic embeddings. ':''}HyDE sends the question to the chat model to generate a search hint.</p></fieldset>`
   function readControls(root){
     const val={}
     for(const el of root.querySelectorAll('[data-ev]'))val[el.dataset.ev]=el.type==='checkbox'?el.checked&&!el.disabled:el.valueAsNumber
@@ -46,8 +46,8 @@ globalThis.CalderDesigner=(()=>{
   }
   function modelName(profiles,id){
     if(!id)return 'Offline'
-    const p=profiles.find(p=>p.id===id)
-    return p?(p.local?'':'Remote · ')+p.provider+' · '+p.label:'Unavailable · '+id
+    const p=CalderModels.resolveProfile(profiles,id)
+    return p?CalderModels.profileName(p):'Unavailable · '+id
   }
   function setTarget(el,summary,id,clean){
     const bar=el.querySelector('.dxTarget')
@@ -83,6 +83,46 @@ globalThis.CalderDesigner=(()=>{
     const name=id=>{const n=spec.nodes.find(n=>n.id===id);return n?.label||index.tools[n?.kind]?.[0]||id}
     const $=s=>el.querySelector(s)
     const $$=s=>Array.from(el.querySelectorAll(s))
+    const strategies={
+      direct:['Direct','Write from the selected evidence, then check citations.'],
+      plan:['Plan and answer','Assign a coordinator and a writer. The coordinator’s lookup questions guide both retrieval and the final draft.'],
+      reflect:['Reflect and revise','The writer revises its first draft after the critic checks it against the records.'],
+      debate:['Debate','Two to four models draft in parallel. The critic compares their proposals before the writer synthesizes an answer.'],
+      consensus:['Evidence consensus','Two to four models draft in parallel. The writer may cite only records supported by a strict majority of checked drafts. Ties result in abstention.'],
+      route:['Route to one model','Choose a writer and at least one alternative. Only the selected model drafts the answer.']
+    }
+    function strategyFields(){
+      const mode=spec.reasoning||index.defaults.reasoning
+      const profiles=CalderModels.distinctProfiles(catalog.profiles)
+      const options=profiles.map(p=>[p.id,CalderModels.profileName(p)])
+      const strategy=mode.strategy
+      const route=strategy==='route'
+      const withCritic=['reflect','debate'].includes(strategy)
+      const withPeers=route||['debate','consensus'].includes(strategy)
+      const routeRules={complexity:'Use the first selected alternative for short lookups and the writer for long or compound questions.',
+        reasoning:'Choose the first profile with reasoning enabled in Settings or by the server. Check the writer first.',
+        latency:'Prefer the lowest average successful response time measured in this project.',
+        cost:'Compare published rates for 1,000 input tokens plus each model’s output limit. Unpriced models are excluded.'}
+      return `<fieldset class="stack"><legend>Reasoning strategy</legend>
+        <select id="dxStrategy" aria-label="Reasoning strategy">${opts(Object.entries(strategies).map(([key,[label]])=>[key,label]),strategy)}</select>
+        <small>${h(strategies[strategy][1])}</small>
+        ${route?`<label>Route by<select id="dxRoute">${opts([['complexity','Question complexity'],['reasoning','Reasoning enabled'],['cost','Estimated cost'],['latency','Measured latency']],mode.route)}</select></label>
+          <small>${h(routeRules[mode.route])}</small>`:''}
+        ${withPeers?`<b>${route?'Alternatives':'Independent drafts'}</b>
+          ${options.map(([id,label])=>`<label class="dxToggle"><input type="checkbox" data-peer value="${h(id)}" ${mode.participants.includes(id)?'checked':''}>${h(label)}</label>`).join('')||'<small>Configure models in Settings → Models.</small>'}
+          ${mode.participants.filter(id=>!profiles.some(p=>p.id===id)).map(id=>`<label class="dxToggle"><input type="checkbox" data-peer value="${h(id)}" checked>${h(modelName(catalog.profiles,id))}</label>`).join('')}`:''}
+        ${withCritic?`<label>Critic<select id="dxCritic">${opts([['','Use the writer'],...options,...(mode.critic&&!profiles.some(p=>p.id===mode.critic)?[[mode.critic,modelName(catalog.profiles,mode.critic)]]:[])],mode.critic)}</select></label>`:''}
+        ${strategy!=='direct'?'<small>Assign a writer and check the model call and token limits before running.</small>':''}
+      </fieldset>`
+    }
+    function readStrategy(){
+      const strategy=$('#dxStrategy').value
+      if(!spec.reasoning&&strategy==='direct')return
+      const route=strategy==='route'?$('#dxRoute')?.value||'complexity':'complexity'
+      const critic=['reflect','debate'].includes(strategy)?$('#dxCritic')?.value||'':''
+      const participants=['debate','route','consensus'].includes(strategy)?$$('[data-peer]:checked').map(t=>t.value):[]
+      spec.reasoning={strategy,participants,critic,route}
+    }
     const versionList=()=>opts([['','New workflow'],...index.versions.map(v=>[v.id,v.name+' · '+v.id.slice(0,6)+' · '+new Date(v.created).toLocaleString()])],version)
     function assignments(){
       const roles=['coordinator','writer','reviewer']
@@ -93,8 +133,9 @@ globalThis.CalderDesigner=(()=>{
       const clean=!!saved&&sameSpec(saved.spec,spec)
       const where=inherit?'Project models':clean?'Saved models':'Workflow models'
       const extras=[]
+      if(spec.reasoning&&spec.reasoning.strategy!=='direct')extras.push(strategies[spec.reasoning.strategy][0])
       if(spec.adaptive&&ids.some(Boolean))extras.push('Adaptive routing')
-      if(spec.evidence.hyde)extras.push('HyDE · '+label('lmstudio'))
+      if(spec.evidence.hyde)extras.push('HyDE · '+(catalog.evidence.hyde||'Unavailable'))
       if(spec.evidence.neural)extras.push('Neural embeddings')
       if(spec.evidence.cross_encoder)extras.push('Reranking')
       setTarget(el,[where,!ids.some(Boolean)&&extras.length?'Offline agents':text,...extras].join(' · '),version,clean)
@@ -179,6 +220,7 @@ globalThis.CalderDesigner=(()=>{
        <label>Writing instructions<textarea id="dxPrompt" rows="5" maxlength="1600">${h(spec.prompt)}</textarea></label>
        <label>Writer temperature<input data-setting="temperature" type="number" min="0" max="1" step="0.1" value="${spec.temperature}"></label>
        <div class="assignments">${models.roleForm(spec.models,false)}</div>
+       ${strategyFields()}
        <label class="dxToggle"><input type="checkbox" id="dxAdaptive" ${spec.adaptive?'checked':''}>Prefer positively rated local models</label>
        <small>Local roles can route to a higher-rated local profile for this project. Ties use measured latency. Remote and offline choices stay fixed.</small>
        <div class="row">${actions('offline','All offline')}${actions('inherit','Use project models')}</div>
@@ -200,12 +242,25 @@ globalThis.CalderDesigner=(()=>{
       ${index.runs.map(r=>`<button class="dxRun" data-load="${r.id}"><span><b>${h(r.question)}</b><small>${h(historyLabel(r))} ${r.parent?' · fork':''}</small></span><span>${h(r.status)} · ${fmt(r.ms)}<small>${h(r.method)} · ${r.tokens??'Unknown'} tokens ${r.rating===1?' · Helpful':r.rating===-1?' · Unhelpful':''}</small></span></button>`).join('')||'<p>Run a workflow to record its first experiment.</p>'}</article>`
     }
     function resultHTML(r){
+      const callTitle=c=>{
+        const schema=c.options?.schema_name || c.options?.response_format?.json_schema?.name
+        if(schema==='critique')return 'Critic'
+        if(schema==='claim_review')return 'Reviewer'
+        if(['quotation','cited_answer'].includes(schema)){
+          const drafts=r.calls.filter(item=>item.node===c.node)
+          const proposals=r.outputs[c.node]?.proposals?.length||0
+          if(proposals)return drafts.indexOf(c)<proposals?'Initial draft':'Final writer'
+          if(r.spec.nodes.find(n=>n.id===c.node)?.kind==='verify')return 'Writer revision'
+        }
+        return name(c.node)
+      }
       return `<article class="panel space dxResult"><div class="row split"><h2>${h(r.spec.name)}</h2><b>${h(r.status)}</b></div>
       <p>${h(r.question)}</p>
       <small>${fmt(r.ms)} · ${r.steps} actions · ${h(CalderModels.usageLine(r.usage)||'No chat calls')}</small>
       <div class="dxAnswer">${h(r.answer||r.error)}</div>
+      ${Object.values(r.outputs).filter(o=>o.strategy&&o.strategy!=='direct').map(o=>inspect(strategies[o.strategy][0]+' · '+modelName(catalog.profiles,o.writer),o)).join('')}
       ${r.sources.map((s,i)=>`<details><summary>[${i+1}] ${h(s.title)} · ${r.cited.includes(s.id)?'Cited':'Available'}</summary><p>${h(s.text)}</p></details>`).join('')}
-      ${r.calls.map(c=>inspect(name(c.node)+' · '+c.model+' · '+fmt(c.ms),c)).join('')}${inspect('Prompt, limits and workflow',r.spec)}
+      ${r.calls.map(c=>inspect(callTitle(c)+' · '+c.model+' · '+fmt(c.ms),c)).join('')}${inspect('Prompt, limits and workflow',r.spec)}
       </article>`
     }
     function bottom(){
@@ -216,6 +271,7 @@ globalThis.CalderDesigner=(()=>{
     function read(){
       question=$('#dxQuery').value.trim();spec.name=$('#dxTitle').value.trim();source=$('#dxSource').value
       if(tab==='Run settings'){
+        readStrategy()
         const selected=models.read(el)
         if(Object.entries(selected).some(([role,id])=>id!==(spec.models[role]||''))){
           inherit=false
@@ -239,10 +295,12 @@ globalThis.CalderDesigner=(()=>{
       const parent=['restart','compare'].includes(action)?result:null
       const restart=action==='restart'?picked:null
       if(restart&&!sameSpec(spec,parent.spec))throw Error('Open the saved run to rerun a node, or compare your changes in Run settings.')
-      if(!models.authorize({models:spec.models,model:true}))return
+      const profiles=[...Object.values(spec.models),...(spec.reasoning?.participants||[]),spec.reasoning?.critic]
+      if(!models.authorize({models:profiles,model:true}))return
+      const allow_remote=profiles.some(id=>CalderModels.resolveProfile(catalog.profiles,id)?.local===false)
       if(parent){question=parent.question;source=parent.source}
       status={};messages=[];tab='Graph';focus='Messages';render()
-      const report=await CalderModels.stream('/lab/api/designer',{action:'execute',spec,project:key,question,source,
+      const report=await CalderModels.stream('/lab/api/designer',{action:'execute',spec,project:key,question,source,allow_remote,
           parent:parent?.id,restart,connector_revision:catalog.connector_revision,profile_revision:catalog.profile_revision},event=>{
         if(event.type==='message'){messages.push(event.message);details()}
         if(event.type==='node_start'||event.type==='node_end'){
@@ -282,6 +340,7 @@ globalThis.CalderDesigner=(()=>{
         inherit=a==='inherit'
         if(!inherit)spec.evidence={...spec.evidence,hyde:false,neural:false,cross_encoder:false}
         spec.models=inherit?models.agent().models:{}
+        spec.reasoning=clone(index.defaults.reasoning)
         play();assignments();return
       }
       if(a==='add'){
@@ -366,6 +425,9 @@ globalThis.CalderDesigner=(()=>{
       if(!busy&&e.target.id!=='dxSaved'){read();assignments()}
     }
     el.onchange=e=>{
+      if(['dxStrategy','dxRoute'].includes(e.target.id)){
+        read();play();assignments();$('#'+e.target.id).focus()
+      }
       if(e.target.id==='dxSource'&&e.target.value==='rollout')$('#dxQuery').value='Can Hotel 11 be billed for installation, and what evidence is missing?'
       if(e.target.id==='dxSaved'){
         version=e.target.value

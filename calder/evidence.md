@@ -27,6 +27,14 @@ For **Project agents**, open **Evidence → Evidence selection**. For a chain, l
 
 Project agents can cite current case facts as `case:live`. The Ask chain displays the case record separately from its numbered passages.
 
+### Check a disputed price
+
+In **Evaluate → Stress tests**, create the synthetic contract suite. In **Configure**, start at question 2 and request one question. The question mentions a price that belongs to another customer. Check that the answer gives the named customer's recorded fee, payment condition and work order. The other customer's order can appear under **Retrieved** without reaching the writer.
+
+For an open question about a reported price, Calder marks the amount as unverified in the writer and reviewer prompts. The original question stays in the run. A price used as a search limit or a direct yes/no comparison stays visible to the model. The name checks use words in the question, headings and passages. Check the cited record yourself when customers have similar names or the text uses aliases.
+
+When **Writer style** is **Direct quotations**, a single short sentence gives the writer two choices. It can quote the entire sentence with its citation or abstain. The server copies the selected text exactly. Multiple passages still support multiple claims. Project agents check the answer against the question and run the configured reviewer. A repair keeps the original citation numbers and goes through review again.
+
 ## When something is missing
 
 | What you see | What to check next |
@@ -85,6 +93,8 @@ This mode targets small English collections of up to 512 child passages.
 
 Docker Desktop can [discover LM Studio models](../docs/calder.md#docker-desktop-and-lm-studio). Check **Knowledge → Vector library** for the embedding model. To enable Nomic pair scoring, add `CALDER_RERANK_MODEL=nomic-pairs` to your private `.env` and run `docker compose up -d --wait workspace`.
 
+For a [private network server](../docs/calder.md#use-lm-studio-on-another-computer), load one chat model and one embedding model. In **Settings → Models**, test the connection, select **Allow network retrieval** and save. Reload open tabs. Embeddings and Nomic pair scoring use the embedding model. HyDE sends the question to the chat model for a search hint. In **Evaluate**, select LM Studio under **Inference**, then choose **Configure → Evidence selection**. Selecting **Offline** disables all three options.
+
 For a Python server, load the models in LM Studio and replace the example IDs below. Set the variables in the same PowerShell window where you start Python. Restart the server if it is already running.
 
 ```powershell
@@ -98,7 +108,7 @@ In **Builder → Workflows → Project agents → Evidence selection**, select o
 | Evidence option | Operation |
 | --- | --- |
 | Neural embeddings · `neural=True` | Submit the original queries and document passages to the configured LM Studio server in batches of up to 16. Normalize embeddings, compute cosine similarity and combine the scores with the selected search method. The input prefixes target Nomic embeddings. |
-| HyDE query expansion · `hyde=True` | Ask the local LM Studio chat model for a hypothetical passage generated from the question alone. Use it as a lower-weight search query. It may contain invented facts. It is retained in the trace and excluded from the numbered evidence. The call is metered as `model.hyde`. |
+| HyDE query expansion · `hyde=True` | Ask the configured LM Studio chat model for a hypothetical passage generated from the question alone. Use it as a lower-weight search query. It may contain invented facts. It is retained in the trace and excluded from the numbered evidence. The call is metered as `model.hyde`. |
 | Cross-encoder reranking or Nomic joint pair scoring · `cross_encoder=True` | Rerank up to 24 parent candidates. The `nomic-pairs` setting fits a small linear head with weak title and passage labels over jointly encoded pairs. Its score contributes 25% of the combined ranking. |
 
 To use a separately hosted cross-encoder, set `CALDER_RERANK_URL` to a full loopback HTTP URL such as `http://127.0.0.1:8989/v1/rerank` and `CALDER_RERANK_MODEL` to the identifier exposed by that server. Senders use JSON fields `model`, `query`, `documents` and `top_n`. The response must include one entry per candidate in `results` with a zero-based `index` and finite `relevance_score`. No external reranking service is bundled. Inference options require working servers and valid responses. The local embedding and reranking endpoints do not accept credentials or user-supplied URLs.
